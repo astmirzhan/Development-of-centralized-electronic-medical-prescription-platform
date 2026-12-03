@@ -1,0 +1,82 @@
+@startuml sequence_redemption
+!theme plain
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+skinparam ArrowColor #2C3E50
+skinparam SequenceBoxBorderColor #BDC3C7
+
+title Sequence Diagram: Single-Use QR Issuance, Privacy Preview & Atomic Dispensing (DIP-20)
+
+actor "Patient\n(Authenticated)" as Pat
+actor "Pharmacist\n(Verified)" as Pharm
+participant "API / Auth\n(JWT + RequireRoles)" as API
+participant "QR Service" as QRSvc
+participant "Pharmacy Service" as PharmSvc
+participant "NCANode / Mock PKI\n(EDS + OCSP)" as PKI
+database "PostgreSQL 16" as DB
+
+== 1. Patient Issues Rotating Single-Use QR Token ==
+Pat -> API : POST /api/v1/prescription-items/{itemId}/qr\nAuthorization: Bearer <patient_jwt>
+API -> QRSvc : IssueToken(itemId, actor.UserID)
+QRSvc -> DB : Check ownership (prescriptions.patient_id == actor.UserID)\nand item eligibility
+alt Cross-patient access attempted
+  QRSvc --> API : ErrItemNotOwnedByPatient
+  API -> DB : Append audit_logs ('auth:forbidden')
+  API --> Pat : 403 Forbidden
+else Owner verified & eligible
+  QRSvc -> QRSvc : Generate CSPRNG opaque token + SHA-256 hash + nonce
+  QRSvc -> DB : BEGIN TX\nExpire prior active qr_tokens for item\nINSERT INTO qr_tokens (token_hash, expires_at = NOW()+90s)\nCOMMIT
+  QRSvc --> Pat : 200 OK (opaque token, expires_at, rotate_in=60s)
+end
+
+== 2. Pharmacist QR Preview (Data Minimization) ==
+Pharm -> API : POST /api/v1/pharmacy/qr/preview {token}\n(or GET /api/v1/prescriptions/verify/{token})
+API -> PharmSvc : PreviewQR(token)
+PharmSvc -> DB : Lookup qr_tokens by SHA-256(token)
+alt Unknown token
+  PharmSvc --> Pharm : 404 QR_TOKEN_NOT_FOUND
+else Expired token
+  PharmSvc --> Pharm : 410 QR_TOKEN_EXPIRED
+else Already consumed (replay attempt)
+  PharmSvc -> DB : Load latest dispensing_events metadata
+  PharmSvc --> Pharm : 409 QR_TOKEN_ALREADY_CONSUMED\n(+ prior_dispense metadata)
+else Active & unconsumed
+  PharmSvc -> DB : SELECT prescription_items, medicines, medicine_brands,\nmasked IIN, doctor/clinic (NO icd10_codes, notes, allergies)
+  PharmSvc --> Pharm : 200 OK (QRPreviewResponse without diagnosis/allergies)
+end
+
+== 3. Atomic EDS-Verified Dispensing & Concurrency Lock ==
+Pharm -> Pharm : Sign canonical dispensing payload\n(qr_token_hash, pharmacist_iin, brand_id, qty)
+Pharm -> API : POST /api/v1/dispensing\n(or POST /pharmacy/dispense, PATCH /prescriptions/{id}/dispense)
+API -> PharmSvc : Dispense(actor, req)
+activate PharmSvc
+
+PharmSvc -> DB : Verify pharmacist_profiles.is_verified == true
+PharmSvc -> PKI : VerifyCMS(cms_signature, canonicalBytes, actor.IIN)\n(Executed BEFORE opening TX / taking FOR UPDATE locks)
+alt PKI verification fails / invalid IIN
+  PKI --> PharmSvc : 422 EDS_VERIFICATION_FAILED
+  PharmSvc -> DB : Record audit_logs ('prescription:dispense_rejected')
+  PharmSvc --> Pharm : 422 EDS_VERIFICATION_FAILED
+else Signature & OCSP valid
+  PharmSvc -> DB : BEGIN TX
+  PharmSvc -> DB : SELECT ... FROM qr_tokens WHERE token_hash=$1 FOR UPDATE
+  PharmSvc -> DB : SELECT ... FROM prescription_items pi\nJOIN prescriptions p ... FOR UPDATE OF pi, p
+
+  alt Replay / expired / qty > remaining / brand mismatch / rx ID mismatch
+    DB --> PharmSvc : Business/Concurrency Conflict (Rollback TX)
+    PharmSvc -> DB : Record audit_logs ('prescription:dispense_rejected')
+    PharmSvc --> Pharm : 409 Conflict / 410 Gone / 400 Bad Request
+  else Valid lock & remaining quantity sufficient
+    PharmSvc -> DB : INSERT INTO signatures (entity_type='dispensing', entity_id=event_id)
+    PharmSvc -> DB : UPDATE qr_tokens SET is_consumed=true, consumed_at=NOW()
+    PharmSvc -> DB : UPDATE prescription_items SET quantity_dispensed += qty,\nstatus = partially_dispensed | dispensed (CHECK <= prescribed)
+    PharmSvc -> DB : INSERT INTO dispensing_events (event_id, signature_id, ...)
+    PharmSvc -> DB : UPDATE prescriptions SET status = partially_dispensed | fully_dispensed
+    PharmSvc -> DB : Append hash-chained audit_logs ('prescription:dispense')\nCOMMIT
+    PharmSvc --> Pharm : 200 OK (DispenseResult)
+  end
+end
+deactivate PharmSvc
+
+@enduml
