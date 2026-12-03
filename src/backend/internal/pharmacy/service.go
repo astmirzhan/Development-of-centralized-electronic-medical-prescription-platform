@@ -27,15 +27,17 @@ var (
 	ErrItemAlreadyDispensed   = errors.New("prescription item is already fully dispensed or cancelled")
 	ErrInsufficientQuantity   = errors.New("requested quantity exceeds remaining prescribed quantity")
 	ErrBrandMismatch          = errors.New("medicine brand does not match prescribed medicine form")
+	ErrPrescriptionIDMismatch = errors.New("QR token does not belong to the requested prescription")
 )
 
 // DispenseRequest represents a pharmacist's request to fulfill an item using a single-use QR token.
 type DispenseRequest struct {
-	QRToken         string    `json:"qr_token"`
-	MedicineBrandID uuid.UUID `json:"medicine_brand_id"`
-	Quantity        int       `json:"quantity"`
-	Notes           string    `json:"notes,omitempty"`
-	CMSSignature    string    `json:"cms_signature"`
+	QRToken                string     `json:"qr_token"`
+	MedicineBrandID        uuid.UUID  `json:"medicine_brand_id"`
+	Quantity               int        `json:"quantity"`
+	Notes                  string     `json:"notes,omitempty"`
+	CMSSignature           string     `json:"cms_signature"`
+	ExpectedPrescriptionID *uuid.UUID `json:"-"`
 }
 
 // DispenseResult summarizes the committed atomic dispensing transaction.
@@ -191,6 +193,9 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 		}
 
 		now := time.Now().UTC()
+		if req.ExpectedPrescriptionID != nil && *req.ExpectedPrescriptionID != prescriptionID {
+			return ErrPrescriptionIDMismatch
+		}
 		if (prescriptionStatus != "active" && prescriptionStatus != "partially_dispensed") || !validUntil.After(now) {
 			return ErrPrescriptionNotActive
 		}
