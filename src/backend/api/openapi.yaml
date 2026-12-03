@@ -1,0 +1,1012 @@
+openapi: 3.1.0
+info:
+  title: Centralized Electronic Medical Prescription Platform (eRx) API
+  version: 0.2.0
+  description: |
+    REST API for Kazakhstan's centralized e-Prescription platform implementing RBAC authentication
+    (IIN/password, NCA RK EDS, and Patient SMS OTP), Clinical Decision Support (CDS),
+    canonical EDS prescription signing, rotating single-use QR tokens, atomic pharmacy dispensing
+    with clinical data minimization, and hash-chained audit logging.
+servers:
+  - url: http://localhost:8080
+    description: Local development API server
+tags:
+  - name: System
+  - name: Auth
+  - name: Catalogs
+  - name: Patients
+  - name: CDS
+  - name: Prescriptions
+  - name: QR
+  - name: Pharmacy
+  - name: Admin
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    APIError:
+      type: object
+      required: [status, code, title]
+      properties:
+        status:
+          type: integer
+        code:
+          type: string
+        title:
+          type: string
+        detail:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    UserProfileDTO:
+      type: object
+      required: [id, iin, phone, first_name, last_name, roles, is_active]
+      properties:
+        id:
+          type: string
+          format: uuid
+        iin:
+          type: string
+          pattern: '^\d{12}$'
+        phone:
+          type: string
+        email:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        middle_name:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [doctor, pharmacist, patient, admin]
+        is_active:
+          type: boolean
+        organization_id:
+          type: string
+          format: uuid
+    TokenPairResponse:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in, user]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+        user:
+          $ref: '#/components/schemas/UserProfileDTO'
+    ICD10Code:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        name_ru:
+          type: string
+        name_kz:
+          type: string
+    MedicationBrand:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        trade_name:
+          type: string
+        manufacturer:
+          type: string
+        country:
+          type: string
+        reg_number:
+          type: string
+    MedicationForm:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        medicine_id:
+          type: string
+          format: uuid
+        form_type:
+          type: string
+        dosage_value:
+          type: number
+        dosage_unit:
+          type: string
+        package_quantity:
+          type: integer
+        brands:
+          type: array
+          items:
+            $ref: '#/components/schemas/MedicationBrand'
+    Medication:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        inn_name_ru:
+          type: string
+        inn_name_kz:
+          type: string
+        inn_name_en:
+          type: string
+        atc_code:
+          type: string
+        is_prescription_required:
+          type: boolean
+        is_antibiotic:
+          type: boolean
+        is_narcotic:
+          type: boolean
+        forms:
+          type: array
+          items:
+            $ref: '#/components/schemas/MedicationForm'
+    PrescriptionItemDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        medicine_form_id:
+          type: string
+          format: uuid
+        inn_name_ru:
+          type: string
+        inn_name_en:
+          type: string
+        form_type:
+          type: string
+        dosage_value:
+          type: number
+        dosage_unit:
+          type: string
+        frequency:
+          type: string
+        duration_days:
+          type: integer
+        quantity_prescribed:
+          type: integer
+        quantity_dispensed:
+          type: integer
+        status:
+          type: string
+          enum: [pending, partially_dispensed, dispensed, cancelled]
+        instruction_text:
+          type: string
+    PrescriptionDetailDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        prescription_number:
+          type: string
+        status:
+          type: string
+          enum: [draft, active, partially_dispensed, fully_dispensed, expired, cancelled]
+        doctor_id:
+          type: string
+          format: uuid
+        doctor_name:
+          type: string
+        clinic_id:
+          type: string
+          format: uuid
+        clinic_name:
+          type: string
+        patient_id:
+          type: string
+          format: uuid
+        patient_iin:
+          type: string
+        patient_name:
+          type: string
+        diagnosis_id:
+          type: integer
+        icd10_code:
+          type: string
+        icd10_name_ru:
+          type: string
+        valid_until:
+          type: string
+          format: date-time
+        notes:
+          type: string
+        cancellation_reason:
+          type: string
+        cancelled_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrescriptionItemDTO'
+    QRPreviewResponse:
+      type: object
+      description: Pharmacist-facing preview omitting diagnosis, ICD-10, clinical notes, and allergies.
+      properties:
+        token_status:
+          type: string
+        token_expires_at:
+          type: string
+          format: date-time
+        prescription_id:
+          type: string
+          format: uuid
+        prescription_number:
+          type: string
+        prescription_status:
+          type: string
+        valid_until:
+          type: string
+          format: date-time
+        prescription_item_id:
+          type: string
+          format: uuid
+        patient_name:
+          type: string
+        patient_iin_masked:
+          type: string
+        medicine_inn_ru:
+          type: string
+        medicine_inn_en:
+          type: string
+        form_type:
+          type: string
+        dosage_value:
+          type: number
+        dosage_unit:
+          type: string
+        frequency:
+          type: string
+        duration_days:
+          type: integer
+        quantity_prescribed:
+          type: integer
+        quantity_dispensed:
+          type: integer
+        quantity_remaining:
+          type: integer
+        instruction_text:
+          type: string
+        doctor_name:
+          type: string
+        clinic_name:
+          type: string
+        allowed_brands:
+          type: array
+          items:
+            $ref: '#/components/schemas/MedicationBrand'
+    DispenseRequest:
+      type: object
+      required: [qr_token, medicine_brand_id, quantity, cms_signature]
+      properties:
+        qr_token:
+          type: string
+        medicine_brand_id:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+        notes:
+          type: string
+        cms_signature:
+          type: string
+    DispenseResult:
+      type: object
+      properties:
+        dispensing_event_id:
+          type: string
+          format: uuid
+        prescription_id:
+          type: string
+          format: uuid
+        prescription_item_id:
+          type: string
+          format: uuid
+        quantity_dispensed:
+          type: integer
+        total_dispensed:
+          type: integer
+        remaining_quantity:
+          type: integer
+        item_status:
+          type: string
+        prescription_status:
+          type: string
+        signature_id:
+          type: string
+          format: uuid
+        dispensed_at:
+          type: string
+          format: date-time
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Health & PostgreSQL connectivity check
+      responses:
+        '200':
+          description: Service healthy
+        '503':
+          description: Database unreachable
+  /api/v1/openapi.yaml:
+    get:
+      tags: [System]
+      summary: Download embedded OpenAPI 3.1 YAML specification
+      responses:
+        '200':
+          description: OpenAPI YAML document
+  /swagger:
+    get:
+      tags: [System]
+      summary: Interactive Swagger UI page
+      responses:
+        '200':
+          description: HTML Swagger UI
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate with 12-digit IIN and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [iin, password]
+              properties:
+                iin: { type: string }
+                password: { type: string }
+                device_info: { type: string }
+      responses:
+        '200':
+          description: JWT access and rotated refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPairResponse'
+        '400': { description: Invalid IIN or JSON }
+        '401': { description: Invalid credentials }
+        '403': { description: Inactive or unverified account }
+  /api/v1/auth/login/eds:
+    post:
+      tags: [Auth]
+      summary: Authenticate verified doctor or pharmacist with NCA RK CMS EDS signature
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [iin, challenge, cms_signature]
+              properties:
+                iin: { type: string }
+                challenge: { type: string }
+                cms_signature: { type: string }
+                device_info: { type: string }
+      responses:
+        '200':
+          description: Token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPairResponse'
+        '403': { description: Non-clinician or unverified profile }
+        '422': { description: EDS cryptographic or OCSP failure }
+  /api/v1/auth/otp/request:
+    post:
+      tags: [Auth]
+      summary: Request 6-digit SMS OTP for patient login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+      responses:
+        '200': { description: OTP generated and SMS notification queued }
+        '403': { description: Account inactive or non-patient role }
+  /api/v1/auth/otp/verify:
+    post:
+      tags: [Auth]
+      summary: Verify SMS OTP code (max 5 attempts)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string }
+                code: { type: string }
+                device_info: { type: string }
+      responses:
+        '200':
+          description: Token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPairResponse'
+        '401': { description: Invalid or expired OTP }
+        '429': { description: Too many invalid attempts }
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token atomically and issue a new JWT access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+                device_info: { type: string }
+      responses:
+        '200':
+          description: Rotated token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPairResponse'
+        '401': { description: Invalid, expired, or reused refresh token }
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      security: [{ bearerAuth: [] }]
+      summary: Revoke refresh token and audit logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200': { description: Logged out }
+        '401': { description: Unauthorized or invalid refresh token }
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      security: [{ bearerAuth: [] }]
+      summary: Retrieve current authenticated user profile
+      responses:
+        '200':
+          description: Authenticated user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDTO'
+  /api/v1/catalogs/icd10:
+    get:
+      tags: [Catalogs]
+      security: [{ bearerAuth: [] }]
+      summary: Autocomplete ICD-10 diagnosis codes (doctor, pharmacist, admin)
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200': { description: Matching ICD-10 codes }
+  /api/v1/catalogs/medications:
+    get:
+      tags: [Catalogs]
+      security: [{ bearerAuth: [] }]
+      summary: Autocomplete INN medications with batch-loaded forms and brands
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20, maximum: 100 }
+      responses:
+        '200': { description: Matching medications }
+  /api/v1/patients/{iin}:
+    get:
+      tags: [Patients]
+      security: [{ bearerAuth: [] }]
+      summary: Lookup patient profile and active allergies by IIN (doctor, admin)
+      parameters:
+        - in: path
+          name: iin
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Patient profile and allergies }
+        '404': { description: Patient not found }
+  /api/v1/patients/{iin}/prescriptions:
+    get:
+      tags: [Patients]
+      security: [{ bearerAuth: [] }]
+      summary: Paginated patient prescription history by IIN (doctor, admin)
+      parameters:
+        - in: path
+          name: iin
+          required: true
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20 }
+        - in: query
+          name: offset
+          schema: { type: integer, default: 0 }
+      responses:
+        '200': { description: Paginated history }
+  /api/v1/cds/check:
+    post:
+      tags: [CDS]
+      security: [{ bearerAuth: [] }]
+      summary: Evaluate DDI, allergy, age, and antibiotic stewardship checks (doctor, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patient_id, items]
+              properties:
+                patient_id: { type: string, format: uuid }
+                diagnosis_code: { type: string }
+                override_warnings: { type: boolean }
+                override_reason: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [medicine_form_id]
+                    properties:
+                      medicine_form_id: { type: string, format: uuid }
+      responses:
+        '200': { description: Clinical check verdict (allow, warn, block) }
+  /api/v1/prescriptions:
+    post:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: Create a draft prescription with items (doctor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patient_iin, diagnosis_code, items]
+              properties:
+                patient_iin: { type: string }
+                clinic_id: { type: string, format: uuid }
+                diagnosis_code: { type: string }
+                valid_days: { type: integer, default: 30 }
+                notes: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        '201':
+          description: Created draft prescription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrescriptionDetailDTO'
+    get:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: Role-scoped prescription list (doctor, patient, admin)
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: patient_iin
+          schema: { type: string }
+        - in: query
+          name: doctor_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20 }
+        - in: query
+          name: offset
+          schema: { type: integer, default: 0 }
+      responses:
+        '200': { description: Paginated prescription list }
+  /api/v1/me/prescriptions:
+    get:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: List authenticated patient's own prescriptions (patient)
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20 }
+        - in: query
+          name: offset
+          schema: { type: integer, default: 0 }
+      responses:
+        '200': { description: Patient's prescriptions }
+  /api/v1/prescriptions/{id}:
+    get:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: Get prescription details with ownership enforcement (doctor, patient, admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Full prescription details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrescriptionDetailDTO'
+        '403': { description: Cross-actor access denied and audited }
+  /api/v1/prescriptions/{id}/cancel:
+    patch:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: Cancel a draft or active prescription (doctor, admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: Prescription cancelled }
+        '409': { description: Invalid status for cancellation }
+  /api/v1/prescriptions/{id}/canonical:
+    post:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: Generate deterministic canonical JSON and SHA-256 hash for EDS signing
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Canonical payload and hash }
+  /api/v1/prescriptions/{id}/sign:
+    post:
+      tags: [Prescriptions]
+      security: [{ bearerAuth: [] }]
+      summary: Verify doctor EDS CMS signature and atomically activate prescription
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cms_signature]
+              properties:
+                cms_signature: { type: string }
+      responses:
+        '200': { description: Prescription activated }
+        '422': { description: EDS verification failed }
+  /api/v1/prescription-items/{itemId}/qr:
+    post:
+      tags: [QR]
+      security: [{ bearerAuth: [] }]
+      summary: Generate single-use rotating QR token for owning patient
+      parameters:
+        - in: path
+          name: itemId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Opaque QR token and expiration window }
+        '403': { description: Cross-patient access denied and audited }
+  /api/v1/pharmacy/qr/preview:
+    post:
+      tags: [Pharmacy]
+      security: [{ bearerAuth: [] }]
+      summary: Preview QR item details without consuming token or exposing diagnosis/allergies (pharmacist)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: Safe preview payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRPreviewResponse'
+        '404': { description: Unknown QR token }
+        '409': { description: Already consumed with prior_dispense metadata }
+        '410': { description: Expired QR token }
+  /api/v1/prescriptions/verify/{token}:
+    get:
+      tags: [Pharmacy]
+      security: [{ bearerAuth: [] }]
+      summary: Verify QR token via URL parameter without exposing diagnosis/allergies (pharmacist)
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Safe preview payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRPreviewResponse'
+        '404': { description: Unknown QR token }
+        '409': { description: Already consumed with prior_dispense metadata }
+        '410': { description: Expired QR token }
+  /api/v1/dispensing:
+    post:
+      tags: [Pharmacy]
+      security: [{ bearerAuth: [] }]
+      summary: Atomically dispense prescription item with QR lock and pharmacist EDS (pharmacist)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispenseRequest'
+      responses:
+        '200':
+          description: Dispensing committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispenseResult'
+        '409': { description: Replay/over-dispense/status conflict }
+        '422': { description: Pharmacist EDS verification failed }
+  /api/v1/pharmacy/dispense:
+    post:
+      tags: [Pharmacy]
+      security: [{ bearerAuth: [] }]
+      summary: Alias for atomic pharmacist dispensing endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispenseRequest'
+      responses:
+        '200':
+          description: Dispensing committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispenseResult'
+  /api/v1/prescriptions/{id}/dispense:
+    patch:
+      tags: [Pharmacy]
+      security: [{ bearerAuth: [] }]
+      summary: Atomically dispense against an explicit prescription UUID with replay protection
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispenseRequest'
+      responses:
+        '200':
+          description: Dispensing committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispenseResult'
+        '409': { description: Prescription ID mismatch, replay, or over-dispense }
+  /api/v1/admin/audit-logs:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Query immutable hash-chained audit logs (admin)
+      parameters:
+        - in: query
+          name: action
+          schema: { type: string }
+        - in: query
+          name: actor_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: entity_type
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string }
+        - in: query
+          name: to
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, default: 0 }
+      responses:
+        '200': { description: Paginated audit log records }
+  /api/v1/admin/audit-logs/verify:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Verify SHA-256 hash-chain integrity across all audit_logs (admin)
+      responses:
+        '200': { description: Verification report (valid, checked_count) }
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: List user accounts with role and text search filters (admin)
+      parameters:
+        - in: query
+          name: role
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20 }
+        - in: query
+          name: offset
+          schema: { type: integer, default: 0 }
+      responses:
+        '200': { description: Paginated user accounts }
+    post:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Provision a user account with password and roles (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [iin, phone, password, first_name, last_name, roles]
+              properties:
+                iin: { type: string }
+                phone: { type: string }
+                email: { type: string }
+                password: { type: string }
+                first_name: { type: string }
+                last_name: { type: string }
+                middle_name: { type: string }
+                roles:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201': { description: Created user account }
+        '409': { description: Duplicate IIN, phone, or email }
+  /api/v1/admin/users/{id}/status:
+    patch:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Activate or deactivate a user account (revokes active refresh tokens on deactivation)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_active]
+              properties:
+                is_active: { type: boolean }
+      responses:
+        '200': { description: Updated user account }
+  /api/v1/admin/users/{id}/roles:
+    patch:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Replace user RBAC role assignments (admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  items: { type: string }
+                verified: { type: boolean, default: true }
+      responses:
+        '200': { description: Updated user roles }
+  /api/v1/admin/medications:
+    post:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Create an INN medication with optional dosage forms and trade brands (admin)
+      responses:
+        '201':
+          description: Created medication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Medication'
+  /api/v1/admin/medications/{id}:
+    patch:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Partially update an INN medication or append new forms/brands (admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Updated medication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Medication'
