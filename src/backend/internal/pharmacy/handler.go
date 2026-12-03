@@ -33,9 +33,12 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 	return &Handler{service: service, logger: logger}
 }
 
-// RegisterRoutes mounts pharmacy dispensing endpoints under /api/v1.
+// RegisterRoutes mounts pharmacy verification, preview, and dispensing endpoints under /api/v1.
 func (h *Handler) RegisterRoutes(r chi.Router) {
-	r.With(auth.RequireRoles(h.auditLogger, auth.RolePharmacist)).Post("/dispensing", h.Dispense)
+	guard := auth.RequireRoles(h.auditLogger, auth.RolePharmacist)
+	r.With(guard).Post("/pharmacy/qr/preview", h.PreviewQR)
+	r.With(guard).Get("/prescriptions/verify/{token}", h.VerifyQR)
+	r.With(guard).Post("/dispensing", h.Dispense)
 }
 
 // Dispense handles POST /api/v1/dispensing.
@@ -60,9 +63,43 @@ func (h *Handler) Dispense(w http.ResponseWriter, r *http.Request) {
 	httpserver.JSON(w, http.StatusOK, res)
 }
 
+// PreviewQR handles POST /api/v1/pharmacy/qr/preview.
+func (h *Handler) PreviewQR(w http.ResponseWriter, r *http.Request) {
+	var req PreviewRequest
+	if err := httpserver.DecodeJSON(w, r, &req); err != nil {
+		httpserver.Error(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+
+	res, err := h.service.PreviewQR(r.Context(), req.Token)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	httpserver.JSON(w, http.StatusOK, res)
+}
+
+// VerifyQR handles GET /api/v1/prescriptions/verify/{token}.
+func (h *Handler) VerifyQR(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	res, err := h.service.PreviewQR(r.Context(), token)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	httpserver.JSON(w, http.StatusOK, res)
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, err error) {
+	var consumedErr *TokenConsumedError
 	switch {
-	case errors.Is(err, ErrInvalidDispenseRequest), errors.Is(err, ErrBrandMismatch):
+	case errors.As(err, &consumedErr):
+		httpserver.ErrorWithDetails(w, http.StatusConflict, "QR_TOKEN_ALREADY_CONSUMED", err.Error(), map[string]any{
+			"prior_dispense": consumedErr.PriorDispense,
+		})
+	case errors.Is(err, ErrInvalidDispenseRequest),
+		errors.Is(err, ErrInvalidPreviewRequest),
+		errors.Is(err, ErrBrandMismatch):
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_DISPENSE_REQUEST", err.Error())
 	case errors.Is(err, ErrForbiddenPharmacist):
 		httpserver.Error(w, http.StatusForbidden, "FORBIDDEN", err.Error())
