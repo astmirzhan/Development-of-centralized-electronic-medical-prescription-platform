@@ -113,6 +113,7 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 		return nil, ErrInvalidDispenseRequest
 	}
 	if actor.Role != auth.RolePharmacist || strings.TrimSpace(actor.IIN) == "" {
+		s.recordDispenseRejected(ctx, nil, req, actor, ErrForbiddenPharmacist)
 		return nil, ErrForbiddenPharmacist
 	}
 
@@ -128,11 +129,14 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 		WHERE user_id = $1
 	`, actor.UserID).Scan(&pharmacyID, &pharmacistVerified); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			s.recordDispenseRejected(ctx, nil, req, actor, ErrForbiddenPharmacist)
 			return nil, ErrForbiddenPharmacist
 		}
 		return nil, fmt.Errorf("lookup pharmacist profile: %w", err)
 	}
+	actorID := actor.UserID
 	if !pharmacistVerified {
+		s.recordDispenseRejected(ctx, &actorID, req, actor, ErrForbiddenPharmacist)
 		return nil, ErrForbiddenPharmacist
 	}
 
@@ -144,6 +148,7 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 		}
 		verifiedSig, err = s.verifier.VerifyCMS(ctx, req.CMSSignature, canonicalBytes, actor.IIN)
 		if err != nil {
+			s.recordDispenseRejected(ctx, &actorID, req, actor, err)
 			return nil, err
 		}
 	}
@@ -346,6 +351,9 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 		return nil
 	})
 	if err != nil {
+		if isBusinessOrSecurityRejection(err) {
+			s.recordDispenseRejected(ctx, &actorID, req, actor, err)
+		}
 		return nil, err
 	}
 
@@ -356,6 +364,52 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 		"rx_status", result.PrescriptionStatus,
 	)
 	return result, nil
+}
+
+type standaloneAuditRecorder interface {
+	Record(ctx context.Context, db any, entry audit.Entry) error
+}
+
+func (s *Service) recordDispenseRejected(ctx context.Context, actorID *uuid.UUID, req DispenseRequest, actor auth.ActorContext, reasonErr error) {
+	rec, ok := s.auditLogger.(standaloneAuditRecorder)
+	if !ok || s.pool == nil {
+		return
+	}
+	payload := map[string]any{
+		"reason":            reasonErr.Error(),
+		"medicine_brand_id": req.MedicineBrandID,
+		"quantity":          req.Quantity,
+		"qr_token_hash":     qr.HashToken(strings.TrimSpace(req.QRToken)),
+		"pharmacist_iin":    actor.IIN,
+	}
+	if req.ExpectedPrescriptionID != nil {
+		payload["expected_prescription_id"] = *req.ExpectedPrescriptionID
+	}
+	if err := rec.Record(ctx, s.pool, audit.Entry{
+		ActorID:    actorID,
+		Action:     "prescription:dispense_rejected",
+		EntityType: "dispensing_event",
+		EntityID:   req.ExpectedPrescriptionID,
+		Payload:    payload,
+	}); err != nil {
+		s.logger.Warn("failed to record dispense rejection audit", "error", err)
+	}
+}
+
+func isBusinessOrSecurityRejection(err error) bool {
+	return errors.Is(err, ErrForbiddenPharmacist) ||
+		errors.Is(err, ErrPrescriptionNotActive) ||
+		errors.Is(err, ErrItemAlreadyDispensed) ||
+		errors.Is(err, ErrInsufficientQuantity) ||
+		errors.Is(err, ErrBrandMismatch) ||
+		errors.Is(err, ErrPrescriptionIDMismatch) ||
+		errors.Is(err, qr.ErrTokenNotFound) ||
+		errors.Is(err, qr.ErrTokenExpired) ||
+		errors.Is(err, qr.ErrTokenAlreadyConsumed) ||
+		errors.Is(err, pki.ErrInvalidSignature) ||
+		errors.Is(err, pki.ErrCertificateRevoked) ||
+		errors.Is(err, pki.ErrSignerIINMismatch) ||
+		errors.Is(err, pki.ErrPayloadMismatch)
 }
 
 func nullIfEmpty(s string) *string {
