@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/xjam-byte/erx-platform/backend/internal/admin"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/catalogs"
@@ -101,6 +102,10 @@ func main() {
 	pharmacyHandler := pharmacy.NewHandler(pharmacyService, logger)
 	pharmacyHandler.SetAuditLogger(auditLogger)
 
+	adminRepo := admin.NewPGRepository(pool)
+	adminService := admin.NewService(adminRepo, auditLogger, logger)
+	adminHandler := admin.NewHandler(adminService, auditLogger, logger)
+
 	handler := httpserver.NewRouter(httpserver.RouterDeps{
 		Logger:             logger,
 		DB:                 poolPinger{pool: pool},
@@ -117,6 +122,7 @@ func main() {
 			rxHandler.RegisterRoutes(r)
 			qrHandler.RegisterRoutes(r)
 			pharmacyHandler.RegisterRoutes(r)
+			adminHandler.RegisterRoutes(r)
 		},
 	})
 
