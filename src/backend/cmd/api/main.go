@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
+	"github.com/xjam-byte/erx-platform/backend/internal/catalogs"
 	"github.com/xjam-byte/erx-platform/backend/internal/cds"
 	"github.com/xjam-byte/erx-platform/backend/internal/config"
 	"github.com/xjam-byte/erx-platform/backend/internal/database"
@@ -72,6 +73,9 @@ func main() {
 	authService := auth.NewService(authRepo, jwtSvc, pkiVerifier, auditLogger, cfg.AppEnv, cfg.SMSProvider, logger)
 	authHandler := auth.NewHandler(authService, logger)
 
+	catalogRepo := catalogs.NewPGRepository(pool)
+	catalogHandler := catalogs.NewHandler(catalogRepo, auditLogger, logger)
+
 	cdsRepo := cds.NewPGRepository(pool)
 	cdsService := cds.NewService(cdsRepo, logger)
 	cdsHandler := cds.NewHandlerWithVerifier(cdsService, cdsRepo, logger)
@@ -102,6 +106,7 @@ func main() {
 		},
 		RegisterRoutes: func(r chi.Router) {
 			authHandler.RegisterProtectedRoutes(r)
+			catalogHandler.RegisterRoutes(r)
 			cdsHandler.RegisterRoutes(r)
 			rxHandler.RegisterRoutes(r)
 			qrHandler.RegisterRoutes(r)
