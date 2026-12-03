@@ -111,7 +111,9 @@ func main() {
 		DB:                 poolPinger{pool: pool},
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 		AuthMiddleware:     auth.RequireAuth(cfg.JWTSigningKey),
+		RegisterRootRoutes: httpserver.RegisterDocsRootRoutes,
 		RegisterPublicRoutes: func(r chi.Router) {
+			httpserver.RegisterDocsPublicRoutes(r)
 			authHandler.RegisterPublicRoutes(r)
 		},
 		RegisterRoutes: func(r chi.Router) {
