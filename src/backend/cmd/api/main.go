@@ -20,6 +20,7 @@ import (
 	"github.com/xjam-byte/erx-platform/backend/internal/config"
 	"github.com/xjam-byte/erx-platform/backend/internal/database"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
+	"github.com/xjam-byte/erx-platform/backend/internal/patients"
 	"github.com/xjam-byte/erx-platform/backend/internal/pharmacy"
 	"github.com/xjam-byte/erx-platform/backend/internal/pki"
 	"github.com/xjam-byte/erx-platform/backend/internal/prescriptions"
@@ -76,6 +77,9 @@ func main() {
 	catalogRepo := catalogs.NewPGRepository(pool)
 	catalogHandler := catalogs.NewHandler(catalogRepo, auditLogger, logger)
 
+	patientRepo := patients.NewPGRepository(pool)
+	patientHandler := patients.NewHandler(patientRepo, auditLogger, logger)
+
 	cdsRepo := cds.NewPGRepository(pool)
 	cdsService := cds.NewService(cdsRepo, logger)
 	cdsHandler := cds.NewHandlerWithVerifier(cdsService, cdsRepo, logger)
@@ -107,6 +111,7 @@ func main() {
 		RegisterRoutes: func(r chi.Router) {
 			authHandler.RegisterProtectedRoutes(r)
 			catalogHandler.RegisterRoutes(r)
+			patientHandler.RegisterRoutes(r)
 			cdsHandler.RegisterRoutes(r)
 			rxHandler.RegisterRoutes(r)
 			qrHandler.RegisterRoutes(r)
