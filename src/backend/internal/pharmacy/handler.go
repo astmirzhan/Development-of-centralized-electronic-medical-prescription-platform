@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
@@ -39,6 +40,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.With(guard).Post("/pharmacy/qr/preview", h.PreviewQR)
 	r.With(guard).Get("/prescriptions/verify/{token}", h.VerifyQR)
 	r.With(guard).Post("/dispensing", h.Dispense)
+	r.With(guard).Post("/pharmacy/dispense", h.Dispense)
+	r.With(guard).Patch("/prescriptions/{id}/dispense", h.DispensePrescription)
 }
 
 // Dispense handles POST /api/v1/dispensing.
@@ -54,6 +57,35 @@ func (h *Handler) Dispense(w http.ResponseWriter, r *http.Request) {
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
 		return
 	}
+
+	res, err := h.service.Dispense(r.Context(), actor, req)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	httpserver.JSON(w, http.StatusOK, res)
+}
+
+// DispensePrescription handles PATCH /api/v1/prescriptions/{id}/dispense.
+func (h *Handler) DispensePrescription(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.ActorFromContext(r.Context())
+	if !ok {
+		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authenticated actor context is required")
+		return
+	}
+
+	rxID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpserver.Error(w, http.StatusBadRequest, "INVALID_PRESCRIPTION_ID", "invalid prescription UUID")
+		return
+	}
+
+	var req DispenseRequest
+	if err := httpserver.DecodeJSON(w, r, &req); err != nil {
+		httpserver.Error(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+	req.ExpectedPrescriptionID = &rxID
 
 	res, err := h.service.Dispense(r.Context(), actor, req)
 	if err != nil {
@@ -110,7 +142,8 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, qr.ErrTokenAlreadyConsumed),
 		errors.Is(err, ErrPrescriptionNotActive),
 		errors.Is(err, ErrItemAlreadyDispensed),
-		errors.Is(err, ErrInsufficientQuantity):
+		errors.Is(err, ErrInsufficientQuantity),
+		errors.Is(err, ErrPrescriptionIDMismatch):
 		httpserver.Error(w, http.StatusConflict, "DISPENSE_CONFLICT", err.Error())
 	case errors.Is(err, pki.ErrInvalidSignature),
 		errors.Is(err, pki.ErrCertificateRevoked),
