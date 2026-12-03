@@ -473,3 +473,161 @@ func TestDispenseWithRealJWTMiddlewarePG16(t *testing.T) {
 		t.Fatalf("expected 200 with pharmacist JWT, got %d", resp200.StatusCode)
 	}
 }
+
+func TestConcurrent20GoroutineReplayAuditAndAliasesPG16(t *testing.T) {
+	pool := testutil.SetupSeededDB(t)
+	ctx := context.Background()
+
+	rxID, itemID, brandID := setupActivePrescriptionItem(t, pool, 5)
+	pharmacist := auth.ActorContext{
+		UserID: seed.PharmacistUserID,
+		IIN:    "920721402851",
+		Role:   auth.RolePharmacist,
+	}
+
+	qrRepo := qr.NewPGRepository(pool)
+	qrSvc := qr.NewService(qrRepo, 60*time.Second, 90*time.Second)
+	verifier, err := pki.NewMockVerifier("development", true, "dispense-test-secret")
+	if err != nil {
+		t.Fatalf("NewMockVerifier: %v", err)
+	}
+	auditLogger := audit.NewPGLoggerWithPool(pool)
+	pharmSvc := pharmacy.NewService(pool, qrRepo, pki.NewPGRepository(), verifier, auditLogger, nil)
+	h := pharmacy.NewHandler(pharmSvc, nil)
+	h.SetAuditLogger(auditLogger)
+
+	const jwtSecret = "alias-replay-test-jwt-secret-32-chars"
+	router := httpserver.NewRouter(httpserver.RouterDeps{
+		AuthMiddleware: auth.RequireAuth(jwtSecret),
+		RegisterRoutes: h.RegisterRoutes,
+	})
+	srv := httptest.NewServer(router)
+	defer srv.Close()
+
+	pharmToken, err := auth.SignAccessToken(jwtSecret, pharmacist, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("SignAccessToken: %v", err)
+	}
+
+	sendJSON := func(method, path string, body any) *http.Response {
+		b, _ := json.Marshal(body)
+		req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+pharmToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return resp
+	}
+
+	// 1. Wrong signer IIN rejected with 422 and logged as prescription:dispense_rejected.
+	qrBadSig, _ := qrSvc.IssueToken(ctx, itemID, seed.PatientUserID)
+	canonicalBad, _ := pharmacy.BuildDispensingCanonical(qrBadSig.Token, pharmacist.IIN, brandID, 2)
+	wrongCMS, _ := pki.CreateTestEnvelope("dispense-test-secret", "840315301294", "DOC-CERT", canonicalBad)
+	respBadSig := sendJSON(http.MethodPost, "/api/v1/pharmacy/dispense", pharmacy.DispenseRequest{
+		QRToken:         qrBadSig.Token,
+		MedicineBrandID: brandID,
+		Quantity:        2,
+		CMSSignature:    wrongCMS,
+	})
+	respBadSig.Body.Close()
+	if respBadSig.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on wrong signer IIN, got %d", respBadSig.StatusCode)
+	}
+
+	// 2. Partial dispense 2/5 via POST /api/v1/pharmacy/dispense -> 200 (partially_dispensed).
+	respPart := sendJSON(http.MethodPost, "/api/v1/pharmacy/dispense", signDispenseReq(t, qrBadSig.Token, pharmacist.IIN, brandID, 2))
+	var resPart pharmacy.DispenseResult
+	_ = json.NewDecoder(respPart.Body).Decode(&resPart)
+	respPart.Body.Close()
+	if respPart.StatusCode != http.StatusOK || resPart.PrescriptionStatus != "partially_dispensed" || resPart.RemainingQuantity != 3 {
+		t.Fatalf("expected partial dispense 2/5 -> 3 remaining, got status=%d res=%+v", respPart.StatusCode, resPart)
+	}
+
+	// 3. Mismatched prescription ID on PATCH /api/v1/prescriptions/{wrongID}/dispense -> 409.
+	qrRem, _ := qrSvc.IssueToken(ctx, itemID, seed.PatientUserID)
+	respMismatch := sendJSON(http.MethodPatch, "/api/v1/prescriptions/"+uuid.NewString()+"/dispense", signDispenseReq(t, qrRem.Token, pharmacist.IIN, brandID, 3))
+	respMismatch.Body.Close()
+	if respMismatch.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 on mismatched prescription ID, got %d", respMismatch.StatusCode)
+	}
+
+	// 4. Complete dispense 3/5 via PATCH /api/v1/prescriptions/{id}/dispense -> 200 (fully_dispensed).
+	respFull := sendJSON(http.MethodPatch, "/api/v1/prescriptions/"+rxID.String()+"/dispense", signDispenseReq(t, qrRem.Token, pharmacist.IIN, brandID, 3))
+	var resFull pharmacy.DispenseResult
+	_ = json.NewDecoder(respFull.Body).Decode(&resFull)
+	respFull.Body.Close()
+	if respFull.StatusCode != http.StatusOK || resFull.PrescriptionStatus != "fully_dispensed" || resFull.RemainingQuantity != 0 {
+		t.Fatalf("expected full dispense, got status=%d res=%+v", respFull.StatusCode, resFull)
+	}
+
+	// 5. 20-goroutine concurrent replay attack on a fresh active item -> 1 succeeds, 19 fail, chain remains valid.
+	_, itemRaceID, brandRaceID := setupActivePrescriptionItem(t, pool, 10)
+	qrRace, err := qrSvc.IssueToken(ctx, itemRaceID, seed.PatientUserID)
+	if err != nil {
+		t.Fatalf("IssueToken race: %v", err)
+	}
+	racePayload, _ := json.Marshal(signDispenseReq(t, qrRace.Token, pharmacist.IIN, brandRaceID, 5))
+
+	const goroutines = 20
+	startCh := make(chan struct{})
+	statuses := make([]int, goroutines)
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+	for i := 0; i < goroutines; i++ {
+		idx := i
+		go func() {
+			defer wg.Done()
+			<-startCh
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/pharmacy/dispense", bytes.NewReader(racePayload))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+pharmToken)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Errorf("goroutine %d: %v", idx, err)
+				return
+			}
+			_ = resp.Body.Close()
+			statuses[idx] = resp.StatusCode
+		}()
+	}
+	close(startCh)
+	wg.Wait()
+
+	var okCount, rejectCount int
+	for _, s := range statuses {
+		if s == http.StatusOK {
+			okCount++
+		} else if s == http.StatusConflict || s == http.StatusGone {
+			rejectCount++
+		} else {
+			t.Fatalf("unexpected concurrent status %d (statuses=%v)", s, statuses)
+		}
+	}
+	if okCount != 1 || rejectCount != goroutines-1 {
+		t.Fatalf("expected 1 OK and %d conflicts, got ok=%d reject=%d", goroutines-1, okCount, rejectCount)
+	}
+
+	var eventCount int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM dispensing_events WHERE prescription_item_id = $1`, itemRaceID).Scan(&eventCount)
+	if eventCount != 1 {
+		t.Fatalf("expected exactly 1 dispensing_event for race item, got %d", eventCount)
+	}
+
+	var rejectedAuditCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action = 'prescription:dispense_rejected'`).Scan(&rejectedAuditCount); err != nil {
+		t.Fatalf("count dispense_rejected audits: %v", err)
+	}
+	if rejectedAuditCount < 21 {
+		t.Fatalf("expected >=21 prescription:dispense_rejected entries (bad sig + mismatch + 19 race), got %d", rejectedAuditCount)
+	}
+
+	chainRes, err := auditLogger.VerifyChain(ctx, pool)
+	if err != nil {
+		t.Fatalf("VerifyChain: %v", err)
+	}
+	if !chainRes.Valid {
+		t.Fatalf("expected valid hash chain after 20-goroutine race, got %+v", chainRes)
+	}
+}
