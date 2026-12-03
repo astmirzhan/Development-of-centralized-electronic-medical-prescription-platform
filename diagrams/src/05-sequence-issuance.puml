@@ -1,0 +1,85 @@
+@startuml sequence_issuance
+!theme plain
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+skinparam ArrowColor #2C3E50
+skinparam SequenceBoxBorderColor #BDC3C7
+
+title Sequence Diagram: Prescription Creation, CDS Check & EDS Issuance (DIP-20)
+
+actor "Doctor\n(Authenticated)" as Doc
+participant "API Gateway / Auth\n(JWT + RequireRoles)" as API
+participant "CDS Engine\n(errgroup parallel)" as CDS
+participant "Prescriptions Service" as RxSvc
+participant "NCANode / Mock PKI\n(EDS + OCSP)" as PKI
+database "PostgreSQL 16" as DB
+actor "Patient" as Pat
+
+== 1. Patient & Catalog Lookup ==
+Doc -> API : GET /api/v1/patients/{iin}\nAuthorization: Bearer <jwt>
+API -> DB : SELECT users, patient_profiles, patient_allergies
+DB --> API : Patient demographics + allergies
+API --> Doc : 200 OK (PatientProfileResponse)
+
+== 2. Clinical Decision Support (CDS) Check ==
+Doc -> API : POST /api/v1/cds/check\n(patient_id, diagnosis_code, items[])
+API -> CDS : Evaluate(req)
+activate CDS
+par Parallel DB lookups (ANY($1), batch queries)
+  CDS -> DB : Resolve medicine_forms -> medicine_ids
+  CDS -> DB : Query active patient prescriptions
+  CDS -> DB : Query drug_interactions (symmetric pair)
+  CDS -> DB : Query patient_allergies
+  CDS -> DB : Query patient DOB & icd10_codes
+end
+CDS -> CDS : Evaluate DDI, allergies, pediatric age rules,\nantibiotic stewardship
+alt Critical contraindication (allergy / critical DDI / under-age)
+  CDS --> API : status = "block" + warnings[]
+  API --> Doc : 200 OK (decision=block; issuance prevented)
+else Moderate warning without override OR allowed
+  CDS --> API : status = "warn" / "allow"
+  API --> Doc : 200 OK (CDSCheckResponse)
+end
+deactivate CDS
+
+== 3. Draft Creation & Canonical Payload ==
+Doc -> API : POST /api/v1/prescriptions\n(patient_iin, diagnosis_code, items[])
+API -> RxSvc : LifecycleService.Create()
+RxSvc -> DB : BEGIN TX\nValidate doctor_profiles.is_verified, doctor_clinics, icd10_codes\nINSERT prescriptions (status='draft') & prescription_items\nAppend audit_logs ('prescription:created')\nCOMMIT
+DB --> RxSvc : PrescriptionDetailDTO (draft)
+API --> Doc : 201 Created (prescription_id)
+
+Doc -> API : POST /api/v1/prescriptions/{id}/canonical
+API -> RxSvc : GetCanonical(id)
+RxSvc -> DB : Load immutable prescription + items
+RxSvc -> RxSvc : Build sorted CanonicalPrescription JSON + SHA-256 hash
+RxSvc --> Doc : 200 OK (canonical_json, payload_hash)
+
+== 4. EDS Signature Verification & Atomic Activation ==
+Doc -> Doc : Sign canonical_json via NCALayer (GOST/CMS)
+Doc -> API : POST /api/v1/prescriptions/{id}/sign\n{cms_signature}
+API -> RxSvc : Sign(id, actor, cms_signature)
+activate RxSvc
+RxSvc -> PKI : VerifyCMS(cms_signature, canonical_json, actor.IIN)\n(Executed BEFORE row locks)
+alt Invalid signature / OCSP revoked / IIN mismatch
+  PKI --> RxSvc : Error (422 Unprocessable Entity)
+  RxSvc --> Doc : 422 EDS_VERIFICATION_FAILED
+else Signature & OCSP valid
+  PKI --> RxSvc : VerificationResult (cert_serial, ocsp_status, hash)
+  RxSvc -> DB : BEGIN TX\nSELECT ... FROM prescriptions WHERE id=$1 FOR UPDATE OF p
+  RxSvc -> DB : INSERT INTO signatures (entity_type='prescription', entity_id=id)
+  RxSvc -> DB : UPDATE prescriptions SET status='active' WHERE id=$1 AND status='draft'
+  RxSvc -> DB : Append hash-chained audit_logs ('prescription:signed')\nCOMMIT
+  DB --> RxSvc : Committed
+  RxSvc --> Doc : 200 OK (status='active', signature_id)
+end
+deactivate RxSvc
+
+note over DB, Pat
+  Prescription is now immutable and active.
+  Patient can view it via GET /api/v1/me/prescriptions
+  and generate rotating single-use QR tokens.
+end note
+
+@enduml
