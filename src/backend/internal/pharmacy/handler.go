@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
 	"github.com/xjam-byte/erx-platform/backend/internal/pki"
@@ -14,8 +15,14 @@ import (
 
 // Handler exposes HTTP endpoints for atomic medication dispensing.
 type Handler struct {
-	service *Service
-	logger  *slog.Logger
+	service     *Service
+	auditLogger *audit.PGLogger
+	logger      *slog.Logger
+}
+
+// SetAuditLogger attaches an audit logger for RBAC 403 logging.
+func (h *Handler) SetAuditLogger(l *audit.PGLogger) {
+	h.auditLogger = l
 }
 
 // NewHandler creates a pharmacy HTTP handler.
@@ -28,7 +35,7 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 
 // RegisterRoutes mounts pharmacy dispensing endpoints under /api/v1.
 func (h *Handler) RegisterRoutes(r chi.Router) {
-	r.With(auth.RequireRole(auth.RolePharmacist)).Post("/dispensing", h.Dispense)
+	r.With(auth.RequireRoles(h.auditLogger, auth.RolePharmacist)).Post("/dispensing", h.Dispense)
 }
 
 // Dispense handles POST /api/v1/dispensing.

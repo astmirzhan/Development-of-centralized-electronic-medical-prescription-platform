@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 )
 
 // TokenClaims represents verified HS256 JWT claims for an authenticated actor.
@@ -247,6 +248,12 @@ func RequireAuth(signingKey string) func(http.Handler) http.Handler {
 
 // RequireRole enforces that the authenticated actor holds one of the allowed roles.
 func RequireRole(roles ...string) func(http.Handler) http.Handler {
+	return RequireRoles(nil, roles...)
+}
+
+// RequireRoles enforces RBAC against ActorContext roles and writes an auth:forbidden
+// audit log entry when auditLogger is provided.
+func RequireRoles(auditLogger *audit.PGLogger, roles ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			actor, ok := ActorFromContext(r.Context())
@@ -259,6 +266,23 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 					next.ServeHTTP(w, r)
 					return
 				}
+			}
+			if auditLogger != nil {
+				actorID := actor.UserID
+				_ = auditLogger.Record(r.Context(), nil, audit.Entry{
+					ActorID:    &actorID,
+					Action:     "auth:forbidden",
+					EntityType: "http_route",
+					Payload: map[string]any{
+						"method":         r.Method,
+						"path":           r.URL.Path,
+						"actor_role":     actor.Role,
+						"actor_roles":    actor.EffectiveRoles(),
+						"required_roles": roles,
+					},
+					IPAddress: extractClientIP(r),
+					UserAgent: r.UserAgent(),
+				})
 			}
 			writeAuthError(w, http.StatusForbidden, "FORBIDDEN", fmt.Sprintf("role %q is not permitted for this endpoint", actor.Role))
 		})

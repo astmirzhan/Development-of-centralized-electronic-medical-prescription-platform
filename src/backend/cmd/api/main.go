@@ -53,7 +53,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	auditLogger := audit.NewPGLogger()
+	auditLogger := audit.NewPGLoggerWithPool(pool)
 
 	var pkiVerifier pki.Verifier
 	if cfg.NCATestMode {
@@ -67,28 +67,41 @@ func main() {
 		pkiVerifier = pki.NewNCANodeVerifier(cfg.NCANodeURL, nil)
 	}
 
+	authRepo := auth.NewPGRepository(pool)
+	jwtSvc := auth.NewJWTService(cfg.JWTSigningKey, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
+	authService := auth.NewService(authRepo, jwtSvc, pkiVerifier, auditLogger, cfg.AppEnv, cfg.SMSProvider, logger)
+	authHandler := auth.NewHandler(authService, logger)
+
 	cdsRepo := cds.NewPGRepository(pool)
 	cdsService := cds.NewService(cdsRepo, logger)
 	cdsHandler := cds.NewHandlerWithVerifier(cdsService, cdsRepo, logger)
+	cdsHandler.SetAuditLogger(auditLogger)
 
 	rxRepo := prescriptions.NewPGRepository(pool)
 	sigRepo := pki.NewPGRepository()
 	rxService := prescriptions.NewService(rxRepo, rxRepo, sigRepo, pkiVerifier, auditLogger, logger)
 	rxHandler := prescriptions.NewHandler(rxService, logger)
+	rxHandler.SetAuditLogger(auditLogger)
 
 	qrRepo := qr.NewPGRepository(pool)
 	qrService := qr.NewService(qrRepo, cfg.QRTokenRotation, cfg.QRTokenAcceptWindow)
 	qrHandler := qr.NewHandler(qrService, logger)
+	qrHandler.SetAuditLogger(auditLogger)
 
 	pharmacyService := pharmacy.NewService(pool, qrRepo, sigRepo, pkiVerifier, auditLogger, logger)
 	pharmacyHandler := pharmacy.NewHandler(pharmacyService, logger)
+	pharmacyHandler.SetAuditLogger(auditLogger)
 
 	handler := httpserver.NewRouter(httpserver.RouterDeps{
 		Logger:             logger,
 		DB:                 poolPinger{pool: pool},
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
-		AuthMiddleware:     auth.JWTMiddleware(cfg.JWTSigningKey),
+		AuthMiddleware:     auth.RequireAuth(cfg.JWTSigningKey),
+		RegisterPublicRoutes: func(r chi.Router) {
+			authHandler.RegisterPublicRoutes(r)
+		},
 		RegisterRoutes: func(r chi.Router) {
+			authHandler.RegisterProtectedRoutes(r)
 			cdsHandler.RegisterRoutes(r)
 			rxHandler.RegisterRoutes(r)
 			qrHandler.RegisterRoutes(r)

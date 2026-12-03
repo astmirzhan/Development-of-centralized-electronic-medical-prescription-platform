@@ -18,11 +18,13 @@ type DBPinger interface {
 
 // RouterDeps holds dependencies wired into the HTTP router.
 type RouterDeps struct {
-	Logger             *slog.Logger
-	DB                 DBPinger
-	CORSAllowedOrigins []string
-	AuthMiddleware     func(http.Handler) http.Handler
-	RegisterRoutes     func(r chi.Router)
+	Logger               *slog.Logger
+	DB                   DBPinger
+	CORSAllowedOrigins   []string
+	AuthMiddleware       func(http.Handler) http.Handler
+	RegisterRootRoutes   func(r chi.Router)
+	RegisterPublicRoutes func(r chi.Router)
+	RegisterRoutes       func(r chi.Router)
 }
 
 // NewRouter constructs the chi router with standard middlewares and /health endpoint.
@@ -37,12 +39,23 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	r.Get("/health", healthHandler(deps.DB))
 
-	if deps.RegisterRoutes != nil {
+	if deps.RegisterRootRoutes != nil {
+		deps.RegisterRootRoutes(r)
+	}
+
+	if deps.RegisterPublicRoutes != nil || deps.RegisterRoutes != nil {
 		r.Route("/api/v1", func(api chi.Router) {
-			if deps.AuthMiddleware != nil {
-				api.Use(deps.AuthMiddleware)
+			if deps.RegisterPublicRoutes != nil {
+				deps.RegisterPublicRoutes(api)
 			}
-			deps.RegisterRoutes(api)
+			if deps.RegisterRoutes != nil {
+				api.Group(func(protected chi.Router) {
+					if deps.AuthMiddleware != nil {
+						protected.Use(deps.AuthMiddleware)
+					}
+					deps.RegisterRoutes(protected)
+				})
+			}
 		})
 	}
 

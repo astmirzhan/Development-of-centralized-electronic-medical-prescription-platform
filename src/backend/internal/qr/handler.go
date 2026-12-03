@@ -7,14 +7,21 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
 )
 
 // Handler exposes HTTP endpoints for single-use QR token generation.
 type Handler struct {
-	service *Service
-	logger  *slog.Logger
+	service     *Service
+	auditLogger *audit.PGLogger
+	logger      *slog.Logger
+}
+
+// SetAuditLogger attaches an audit logger for RBAC and ownership 403 logging.
+func (h *Handler) SetAuditLogger(l *audit.PGLogger) {
+	h.auditLogger = l
 }
 
 // NewHandler creates a QR HTTP handler.
@@ -27,7 +34,7 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 
 // RegisterRoutes mounts QR endpoints under /api/v1.
 func (h *Handler) RegisterRoutes(r chi.Router) {
-	r.With(auth.RequireRole(auth.RolePatient)).Post("/prescription-items/{itemId}/qr", h.Issue)
+	r.With(auth.RequireRoles(h.auditLogger, auth.RolePatient)).Post("/prescription-items/{itemId}/qr", h.Issue)
 }
 
 // Issue handles POST /api/v1/prescription-items/{itemId}/qr.
@@ -48,6 +55,21 @@ func (h *Handler) Issue(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrItemNotOwnedByPatient):
+			if h.auditLogger != nil {
+				actorID := actor.UserID
+				_ = h.auditLogger.Record(r.Context(), nil, audit.Entry{
+					ActorID:    &actorID,
+					Action:     "auth:forbidden",
+					EntityType: "prescription_item",
+					EntityID:   &itemID,
+					Payload: map[string]any{
+						"method": r.Method,
+						"path":   r.URL.Path,
+						"reason": "cross_patient_qr_access",
+					},
+					UserAgent: r.UserAgent(),
+				})
+			}
 			httpserver.Error(w, http.StatusForbidden, "FORBIDDEN", err.Error())
 		case errors.Is(err, ErrPrescriptionItemNotFound):
 			httpserver.Error(w, http.StatusNotFound, "PRESCRIPTION_ITEM_NOT_FOUND", err.Error())

@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
 	"github.com/xjam-byte/erx-platform/backend/internal/pki"
@@ -14,8 +15,14 @@ import (
 
 // Handler exposes HTTP endpoints for prescription canonicalization and EDS signing.
 type Handler struct {
-	service *Service
-	logger  *slog.Logger
+	service     *Service
+	auditLogger *audit.PGLogger
+	logger      *slog.Logger
+}
+
+// SetAuditLogger attaches an audit logger for RBAC 403 logging.
+func (h *Handler) SetAuditLogger(l *audit.PGLogger) {
+	h.auditLogger = l
 }
 
 // NewHandler creates a prescription HTTP handler.
@@ -28,8 +35,8 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 
 // RegisterRoutes mounts prescription signing endpoints under /api/v1.
 func (h *Handler) RegisterRoutes(r chi.Router) {
-	r.With(auth.RequireRole(auth.RoleDoctor, auth.RoleAdmin)).Post("/prescriptions/{id}/canonical", h.Canonical)
-	r.With(auth.RequireRole(auth.RoleDoctor)).Post("/prescriptions/{id}/sign", h.Sign)
+	r.With(auth.RequireRoles(h.auditLogger, auth.RoleDoctor, auth.RoleAdmin)).Post("/prescriptions/{id}/canonical", h.Canonical)
+	r.With(auth.RequireRoles(h.auditLogger, auth.RoleDoctor)).Post("/prescriptions/{id}/sign", h.Sign)
 }
 
 type signRequest struct {
