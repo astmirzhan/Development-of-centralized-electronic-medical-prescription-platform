@@ -90,6 +90,7 @@ func main() {
 	rxService := prescriptions.NewService(rxRepo, rxRepo, sigRepo, pkiVerifier, auditLogger, logger)
 	rxHandler := prescriptions.NewHandler(rxService, logger)
 	rxHandler.SetAuditLogger(auditLogger)
+	rxHandler.SetLifecycleService(prescriptions.NewLifecycleService(rxRepo, auditLogger, logger))
 
 	qrRepo := qr.NewPGRepository(pool)
 	qrService := qr.NewService(qrRepo, cfg.QRTokenRotation, cfg.QRTokenAcceptWindow)
