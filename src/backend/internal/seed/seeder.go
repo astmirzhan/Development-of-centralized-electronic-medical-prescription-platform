@@ -11,7 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/xjam-byte/erx-platform/backend/internal/database"
 	seeddata "github.com/xjam-byte/erx-platform/backend/seed"
+	"golang.org/x/crypto/bcrypt"
 )
+
+// DemoPassword is the shared synthetic password for seeded local demo accounts.
+const DemoPassword = "DemoPass123!"
 
 // Deterministic UUIDs for synthetic demo entities (safe for repeated runs and tests).
 var (
@@ -178,8 +182,11 @@ func seedOrganizations(ctx context.Context, tx pgx.Tx) error {
 }
 
 func seedDemoUsers(ctx context.Context, tx pgx.Tx) error {
-	// Demo password hash placeholder for synthetic admin account only (bcrypt-formatted test placeholder).
-	const demoAdminHash = "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5E0kD9W3zS9w9r2g8r7F3L6y1z2aK"
+	hashBytes, err := bcrypt.GenerateFromPassword([]byte(DemoPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hash demo password: %w", err)
+	}
+	demoHash := string(hashBytes)
 
 	users := []struct {
 		id         uuid.UUID
@@ -192,11 +199,11 @@ func seedDemoUsers(ctx context.Context, tx pgx.Tx) error {
 		middleName string
 		role       string
 	}{
-		{AdminUserID, "790510300182", "+77010000001", "admin@demo.erx.kz", strPtr(demoAdminHash), "Marat", "Nurlanov", "Serikovich", "admin"},
-		{DoctorUserID, "840315301294", "+77010000002", "doctor@demo.erx.kz", nil, "Aibek", "Kassymov", "Tolegenovich", "doctor"},
-		{PharmacistUserID, "920721402851", "+77010000003", "pharmacist@demo.erx.kz", nil, "Dana", "Akhmetova", "Bolatovna", "pharmacist"},
-		{PatientUserID, "981105303419", "+77010000004", "patient@demo.erx.kz", nil, "Yerkebulan", "Sultanov", "Maratovich", "patient"},
-		{ChildUserID, "150510500112", "+77010000005", "child.patient@demo.erx.kz", nil, "Alikhan", "Serikov", "Daurenovich", "patient"},
+		{AdminUserID, "790510300182", "+77010000001", "admin@demo.erx.kz", strPtr(demoHash), "Marat", "Nurlanov", "Serikovich", "admin"},
+		{DoctorUserID, "840315301294", "+77010000002", "doctor@demo.erx.kz", strPtr(demoHash), "Aibek", "Kassymov", "Tolegenovich", "doctor"},
+		{PharmacistUserID, "920721402851", "+77010000003", "pharmacist@demo.erx.kz", strPtr(demoHash), "Dana", "Akhmetova", "Bolatovna", "pharmacist"},
+		{PatientUserID, "981105303419", "+77010000004", "patient@demo.erx.kz", strPtr(demoHash), "Yerkebulan", "Sultanov", "Maratovich", "patient"},
+		{ChildUserID, "150510500112", "+77010000005", "child.patient@demo.erx.kz", strPtr(demoHash), "Alikhan", "Serikov", "Daurenovich", "patient"},
 	}
 
 	for _, u := range users {
@@ -204,6 +211,7 @@ func seedDemoUsers(ctx context.Context, tx pgx.Tx) error {
 			INSERT INTO users (id, iin, phone, email, password_hash, first_name, last_name, middle_name, is_active)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
 			ON CONFLICT (iin) DO UPDATE SET
+				password_hash = EXCLUDED.password_hash,
 				first_name = EXCLUDED.first_name,
 				last_name = EXCLUDED.last_name,
 				is_active = true

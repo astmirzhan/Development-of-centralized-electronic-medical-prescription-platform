@@ -26,7 +26,7 @@ func TestJWTSignParseAndMiddleware(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseAccessToken error: %v", err)
 	}
-	if parsed != actor {
+	if parsed.UserID != actor.UserID || parsed.IIN != actor.IIN || parsed.Role != actor.Role || !parsed.HasRole(actor.Role) {
 		t.Fatalf("expected %#v, got %#v", actor, parsed)
 	}
 
