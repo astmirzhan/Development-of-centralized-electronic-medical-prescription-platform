@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Entry describes an append-only audit log event.
@@ -24,17 +26,73 @@ type Entry struct {
 	UserAgent  string
 }
 
+// ChainVerificationResult reports the integrity of the audit_logs hash chain.
+type ChainVerificationResult struct {
+	Valid        bool   `json:"valid"`
+	CheckedCount int    `json:"checked_count"`
+	BrokenAtID   *int64 `json:"broken_at_id,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+}
+
 // Logger writes hash-chained audit records inside an active database transaction.
 type Logger interface {
 	AppendTx(ctx context.Context, tx pgx.Tx, entry Entry) error
 }
 
-// PGLogger stores tamper-evident hash-chained records in audit_logs.
-type PGLogger struct{}
+// PGLogger stores tamper-evident hash-chained records in audit_logs and verifies chain integrity.
+type PGLogger struct {
+	pool *pgxpool.Pool
+}
 
 // NewPGLogger creates a new PostgreSQL audit logger.
 func NewPGLogger() *PGLogger {
 	return &PGLogger{}
+}
+
+// NewPGLoggerWithPool creates a PostgreSQL audit logger bound to pool for standalone Record calls.
+func NewPGLoggerWithPool(pool *pgxpool.Pool) *PGLogger {
+	return &PGLogger{pool: pool}
+}
+
+// Record appends an audit entry using an existing pgx.Tx, a *pgxpool.Pool, or the logger's bound pool when db is nil.
+func (l *PGLogger) Record(ctx context.Context, db any, entry Entry) error {
+	switch target := db.(type) {
+	case pgx.Tx:
+		if target == nil {
+			return l.recordWithPool(ctx, l.pool, entry)
+		}
+		return l.AppendTx(ctx, target, entry)
+	case *pgxpool.Pool:
+		return l.recordWithPool(ctx, target, entry)
+	case nil:
+		return l.recordWithPool(ctx, l.pool, entry)
+	default:
+		return fmt.Errorf("unsupported audit db target %T", db)
+	}
+}
+
+func (l *PGLogger) recordWithPool(ctx context.Context, pool *pgxpool.Pool, entry Entry) error {
+	if pool == nil {
+		return errors.New("audit database pool is nil")
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin audit tx: %w", err)
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			_ = tx.Rollback(context.Background())
+			panic(rec)
+		}
+	}()
+	if err := l.AppendTx(ctx, tx, entry); err != nil {
+		_ = tx.Rollback(context.Background())
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit audit tx: %w", err)
+	}
+	return nil
 }
 
 // AppendTx appends an entry to audit_logs chained to the previous record's SHA-256 hash.
@@ -86,6 +144,73 @@ func (l *PGLogger) AppendTx(ctx context.Context, tx pgx.Tx, entry Entry) error {
 		return fmt.Errorf("insert audit log: %w", err)
 	}
 	return nil
+}
+
+// VerifyChain validates the entire audit_logs hash chain from row 1 to the latest row.
+func (l *PGLogger) VerifyChain(ctx context.Context, pool *pgxpool.Pool) (*ChainVerificationResult, error) {
+	if pool == nil {
+		pool = l.pool
+	}
+	if pool == nil {
+		return nil, errors.New("audit database pool is nil")
+	}
+
+	rows, err := pool.Query(ctx, `
+		SELECT id, COALESCE(prev_record_hash, ''), record_hash, actor_id, action, entity_type, entity_id, payload, created_at
+		FROM audit_logs
+		ORDER BY id ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query audit chain: %w", err)
+	}
+	defer rows.Close()
+
+	res := &ChainVerificationResult{Valid: true}
+	expectedPrev := ""
+
+	for rows.Next() {
+		var (
+			id                      int64
+			prevHash, recordHash    string
+			action, entityType      string
+			rowActorID, rowEntityID *uuid.UUID
+			payload                 []byte
+			createdAt               time.Time
+		)
+		if err := rows.Scan(&id, &prevHash, &recordHash, &rowActorID, &action, &entityType, &rowEntityID, &payload, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan audit chain row: %w", err)
+		}
+
+		res.CheckedCount++
+		if prevHash != expectedPrev {
+			brokenID := id
+			res.Valid = false
+			res.BrokenAtID = &brokenID
+			res.Reason = fmt.Sprintf("prev_record_hash mismatch at id=%d", id)
+			return res, nil
+		}
+
+		recomputed := ComputeRecordHash(prevHash, Entry{
+			ActorID:    rowActorID,
+			Action:     action,
+			EntityType: entityType,
+			EntityID:   rowEntityID,
+		}, payload, createdAt)
+		if recomputed != recordHash {
+			brokenID := id
+			res.Valid = false
+			res.BrokenAtID = &brokenID
+			res.Reason = fmt.Sprintf("record_hash mismatch at id=%d", id)
+			return res, nil
+		}
+
+		expectedPrev = recordHash
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate audit chain: %w", err)
+	}
+
+	return res, nil
 }
 
 // ComputeRecordHash deterministically hashes an audit entry chained to prevHash.
