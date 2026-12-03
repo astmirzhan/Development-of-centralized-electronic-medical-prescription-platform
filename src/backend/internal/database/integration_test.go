@@ -36,10 +36,12 @@ func TestMigrationUpSeedDownUpCycle(t *testing.T) {
 		t.Fatalf("expected exactly 24 tables from 04-erd.puml, got %d", tableCount)
 	}
 
-	// Migration down must cleanly drop all 24 tables and 6 enums.
-	downSQL := testutil.ReadMigrationSQL(t, "000001_init_schema.down.sql")
-	if _, err := pool.Exec(ctx, downSQL); err != nil {
-		t.Fatalf("down migration failed: %v", err)
+	// Migration down must cleanly drop search indexes, all 24 tables, and 6 enums.
+	for _, downFile := range []string{"000002_search_indexes.down.sql", "000001_init_schema.down.sql"} {
+		downSQL := testutil.ReadMigrationSQL(t, downFile)
+		if _, err := pool.Exec(ctx, downSQL); err != nil {
+			t.Fatalf("down migration %s failed: %v", downFile, err)
+		}
 	}
 
 	if err := pool.QueryRow(ctx, `
@@ -52,10 +54,12 @@ func TestMigrationUpSeedDownUpCycle(t *testing.T) {
 		t.Fatalf("expected 0 tables after down migration, got %d", tableCount)
 	}
 
-	// Re-applying up migration + seed with a fresh connection pool (refreshes recreated ENUM OIDs).
-	upSQL := testutil.ReadMigrationSQL(t, "000001_init_schema.up.sql")
-	if _, err := pool.Exec(ctx, upSQL); err != nil {
-		t.Fatalf("re-apply up migration failed: %v", err)
+	// Re-applying up migrations + seed with a fresh connection pool (refreshes recreated ENUM OIDs).
+	for _, upFile := range []string{"000001_init_schema.up.sql", "000002_search_indexes.up.sql"} {
+		upSQL := testutil.ReadMigrationSQL(t, upFile)
+		if _, err := pool.Exec(ctx, upSQL); err != nil {
+			t.Fatalf("re-apply up migration %s failed: %v", upFile, err)
+		}
 	}
 	freshPool, err := pgxpool.New(ctx, pool.Config().ConnString())
 	if err != nil {

@@ -97,9 +97,11 @@ func SetupMigratedDB(t *testing.T) *pgxpool.Pool {
 		adminPool.Close()
 	})
 
-	upSQL := ReadMigrationSQL(t, "000001_init_schema.up.sql")
-	if _, err := pool.Exec(ctx, upSQL); err != nil {
-		t.Fatalf("apply up migration: %v", err)
+	for _, file := range []string{"000001_init_schema.up.sql", "000002_search_indexes.up.sql"} {
+		upSQL := ReadMigrationSQL(t, file)
+		if _, err := pool.Exec(ctx, upSQL); err != nil {
+			t.Fatalf("apply up migration %s: %v", file, err)
+		}
 	}
 
 	return pool
