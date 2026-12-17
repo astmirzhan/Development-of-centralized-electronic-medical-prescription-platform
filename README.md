@@ -64,7 +64,7 @@ See [Proposal §7](docs/01-project-proposal.md#7-scope) and [Requirements](docs/
 | Architecture and diagrams (draft) | ✅ done |
 | UI prototype (Figma) | 🔄 in progress |
 | Verification and evaluation plan | ✅ done |
-| Implementation | ⏳ starting (milestone M2) |
+| Implementation | 🔄 Sprint 2 Backend Core & Query/Dispense API implemented (`src/backend`) |
 
 Submitted versions are tagged: `pre-defense-1`, `pre-defense-2`, `final-pre-defense`.
 
@@ -122,7 +122,66 @@ Why these choices: [Technology comparison](docs/05-technology-comparison.md)
 
 ## Setup, run, and test
 
-Runnable code is not yet available. Setup, execution, and testing instructions will be added here as soon as the first runnable version is committed (milestone M2).
+### 1. Environment & Database
+
+Copy `.env.example` to `.env` and start PostgreSQL 16 (or the full Compose stack):
+
+```bash
+cp .env.example .env
+docker compose up -d postgres
+```
+
+Apply SQL migrations (`src/backend/migrations/000001_init_schema.up.sql` and `000002_search_indexes.up.sql`), seed synthetic data, and launch the API:
+
+```bash
+cd src/backend
+go run ./cmd/seed
+go run ./cmd/api
+```
+
+### 2. API Documentation (OpenAPI 3.1 / Swagger UI)
+
+- **Swagger UI:** `http://localhost:8080/swagger`
+- **OpenAPI 3.1 YAML:** `http://localhost:8080/api/v1/openapi.yaml`
+- **Health Check:** `http://localhost:8080/health`
+
+### 3. Synthetic Demo Credentials (`DemoPass123!`)
+
+All seeded accounts share the local development password `DemoPass123!` (`seed.DemoPassword`):
+
+| Role | IIN | Phone | Email |
+|---|---|---|---|
+| `admin` | `790510300182` | `+77010000001` | `admin@demo.erx.kz` |
+| `doctor` | `840315301294` | `+77010000002` | `doctor@demo.erx.kz` |
+| `pharmacist` | `920721402851` | `+77010000003` | `pharmacist@demo.erx.kz` |
+| `patient` (adult) | `981105303419` | `+77010000004` | `patient@demo.erx.kz` |
+| `patient` (pediatric) | `150510500112` | `+77010000005` | `child.patient@demo.erx.kz` |
+
+### 4. End-to-End Smoke Flow (`curl`)
+
+```bash
+# 1. Authenticate as doctor and extract JWT access token
+TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"iin":"840315301294","password":"DemoPass123!"}' | jq -r .access_token)
+
+# 2. Search ICD-10 diagnosis & patient allergies
+curl -s "http://localhost:8080/api/v1/catalogs/icd10?q=J18" -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8080/api/v1/patients/981105303419" -H "Authorization: Bearer $TOKEN"
+
+# 3. Verify hash-chained audit logs as admin
+ADMIN_TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"iin":"790510300182","password":"DemoPass123!"}' | jq -r .access_token)
+curl -s http://localhost:8080/api/v1/admin/audit-logs/verify -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+### 5. Verification & Known Limitations
+
+- **Tests & Coverage:** Run `go vet ./...` and `go test -count=1 -cover ./...` inside `src/backend` (see [tests/README.md](tests/README.md) for current numbers).
+- **EDS Verification Mode:** When `NCA_TEST_MODE=true` (blocked in `APP_ENV=production`), `pki.MockVerifier` validates deterministic HMAC-SHA256 CMS envelopes using `NCA_MOCK_SECRET`; production setups point `NCANODE_URL` to a live NCANode container (`docker compose --profile eds up`).
+- **Race Detector on Windows:** `go test -race` requires CGO/`gcc` locally on Windows; full `-race` and PostgreSQL 16 integration checks run automatically on Linux in GitHub Actions (`.github/workflows/backend-ci.yml`).
+- **OTP Storage:** Patient SMS OTP challenges are currently stored in-memory with a 5-minute TTL and 5-attempt lockout suitable for single-instance MVP deployment.
 
 ## Contributing
 
