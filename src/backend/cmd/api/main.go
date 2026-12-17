@@ -13,12 +13,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/xjam-byte/erx-platform/backend/internal/admin"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
+	"github.com/xjam-byte/erx-platform/backend/internal/catalogs"
 	"github.com/xjam-byte/erx-platform/backend/internal/cds"
 	"github.com/xjam-byte/erx-platform/backend/internal/config"
 	"github.com/xjam-byte/erx-platform/backend/internal/database"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
+	"github.com/xjam-byte/erx-platform/backend/internal/patients"
 	"github.com/xjam-byte/erx-platform/backend/internal/pharmacy"
 	"github.com/xjam-byte/erx-platform/backend/internal/pki"
 	"github.com/xjam-byte/erx-platform/backend/internal/prescriptions"
@@ -72,6 +75,12 @@ func main() {
 	authService := auth.NewService(authRepo, jwtSvc, pkiVerifier, auditLogger, cfg.AppEnv, cfg.SMSProvider, logger)
 	authHandler := auth.NewHandler(authService, logger)
 
+	catalogRepo := catalogs.NewPGRepository(pool)
+	catalogHandler := catalogs.NewHandler(catalogRepo, auditLogger, logger)
+
+	patientRepo := patients.NewPGRepository(pool)
+	patientHandler := patients.NewHandler(patientRepo, auditLogger, logger)
+
 	cdsRepo := cds.NewPGRepository(pool)
 	cdsService := cds.NewService(cdsRepo, logger)
 	cdsHandler := cds.NewHandlerWithVerifier(cdsService, cdsRepo, logger)
@@ -82,6 +91,7 @@ func main() {
 	rxService := prescriptions.NewService(rxRepo, rxRepo, sigRepo, pkiVerifier, auditLogger, logger)
 	rxHandler := prescriptions.NewHandler(rxService, logger)
 	rxHandler.SetAuditLogger(auditLogger)
+	rxHandler.SetLifecycleService(prescriptions.NewLifecycleService(rxRepo, auditLogger, logger))
 
 	qrRepo := qr.NewPGRepository(pool)
 	qrService := qr.NewService(qrRepo, cfg.QRTokenRotation, cfg.QRTokenAcceptWindow)
@@ -91,6 +101,10 @@ func main() {
 	pharmacyService := pharmacy.NewService(pool, qrRepo, sigRepo, pkiVerifier, auditLogger, logger)
 	pharmacyHandler := pharmacy.NewHandler(pharmacyService, logger)
 	pharmacyHandler.SetAuditLogger(auditLogger)
+
+	adminRepo := admin.NewPGRepository(pool)
+	adminService := admin.NewService(adminRepo, auditLogger, logger)
+	adminHandler := admin.NewHandler(adminService, auditLogger, logger)
 
 	handler := httpserver.NewRouter(httpserver.RouterDeps{
 		Logger:             logger,
@@ -102,10 +116,13 @@ func main() {
 		},
 		RegisterRoutes: func(r chi.Router) {
 			authHandler.RegisterProtectedRoutes(r)
+			catalogHandler.RegisterRoutes(r)
+			patientHandler.RegisterRoutes(r)
 			cdsHandler.RegisterRoutes(r)
 			rxHandler.RegisterRoutes(r)
 			qrHandler.RegisterRoutes(r)
 			pharmacyHandler.RegisterRoutes(r)
+			adminHandler.RegisterRoutes(r)
 		},
 	})
 
