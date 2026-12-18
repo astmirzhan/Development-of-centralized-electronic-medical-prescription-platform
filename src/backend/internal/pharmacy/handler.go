@@ -58,6 +58,9 @@ func (h *Handler) Dispense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.ClientIP = auth.ClientIP(r)
+	req.UserAgent = r.UserAgent()
+
 	res, err := h.service.Dispense(r.Context(), actor, req)
 	if err != nil {
 		h.writeError(w, err)
@@ -86,6 +89,8 @@ func (h *Handler) DispensePrescription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.ExpectedPrescriptionID = &rxID
+	req.ClientIP = auth.ClientIP(r)
+	req.UserAgent = r.UserAgent()
 
 	res, err := h.service.Dispense(r.Context(), actor, req)
 	if err != nil {
@@ -97,13 +102,18 @@ func (h *Handler) DispensePrescription(w http.ResponseWriter, r *http.Request) {
 
 // PreviewQR handles POST /api/v1/pharmacy/qr/preview.
 func (h *Handler) PreviewQR(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.ActorFromContext(r.Context())
+	if !ok {
+		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authenticated actor context is required")
+		return
+	}
 	var req PreviewRequest
 	if err := httpserver.DecodeJSON(w, r, &req); err != nil {
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
 		return
 	}
 
-	res, err := h.service.PreviewQR(r.Context(), req.Token)
+	res, err := h.service.PreviewQR(r.Context(), actor, req.Token)
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -112,9 +122,15 @@ func (h *Handler) PreviewQR(w http.ResponseWriter, r *http.Request) {
 }
 
 // VerifyQR handles GET /api/v1/prescriptions/verify/{token}.
+// Prefer POST /pharmacy/qr/preview: tokens in URLs end up in proxy logs.
 func (h *Handler) VerifyQR(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.ActorFromContext(r.Context())
+	if !ok {
+		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authenticated actor context is required")
+		return
+	}
 	token := chi.URLParam(r, "token")
-	res, err := h.service.PreviewQR(r.Context(), token)
+	res, err := h.service.PreviewQR(r.Context(), actor, token)
 	if err != nil {
 		h.writeError(w, err)
 		return

@@ -38,6 +38,8 @@ type DispenseRequest struct {
 	Notes                  string     `json:"notes,omitempty"`
 	CMSSignature           string     `json:"cms_signature"`
 	ExpectedPrescriptionID *uuid.UUID `json:"-"`
+	ClientIP               string     `json:"-"`
+	UserAgent              string     `json:"-"`
 }
 
 // DispenseResult summarizes the committed atomic dispensing transaction.
@@ -112,32 +114,20 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 	if s.verifier != nil && strings.TrimSpace(req.CMSSignature) == "" {
 		return nil, ErrInvalidDispenseRequest
 	}
-	if actor.Role != auth.RolePharmacist || strings.TrimSpace(actor.IIN) == "" {
+	if !actor.HasRole(auth.RolePharmacist) || strings.TrimSpace(actor.IIN) == "" {
 		s.recordDispenseRejected(ctx, nil, req, actor, ErrForbiddenPharmacist)
 		return nil, ErrForbiddenPharmacist
 	}
 
 	// Pre-lock verification: check pharmacist profile and execute external NCANode HTTP
 	// signature check BEFORE opening the transaction or acquiring FOR UPDATE row locks.
-	var (
-		pharmacyID         uuid.UUID
-		pharmacistVerified bool
-	)
-	if err := s.pool.QueryRow(ctx, `
-		SELECT pharmacy_id, is_verified
-		FROM pharmacist_profiles
-		WHERE user_id = $1
-	`, actor.UserID).Scan(&pharmacyID, &pharmacistVerified); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			s.recordDispenseRejected(ctx, nil, req, actor, ErrForbiddenPharmacist)
-			return nil, ErrForbiddenPharmacist
-		}
-		return nil, fmt.Errorf("lookup pharmacist profile: %w", err)
-	}
 	actorID := actor.UserID
-	if !pharmacistVerified {
-		s.recordDispenseRejected(ctx, &actorID, req, actor, ErrForbiddenPharmacist)
-		return nil, ErrForbiddenPharmacist
+	pharmacyID, err := s.verifiedPharmacyID(ctx, actor.UserID)
+	if err != nil {
+		if errors.Is(err, ErrForbiddenPharmacist) {
+			s.recordDispenseRejected(ctx, &actorID, req, actor, err)
+		}
+		return nil, err
 	}
 
 	var verifiedSig *pki.VerificationResult
@@ -154,7 +144,7 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 	}
 
 	var result *DispenseResult
-	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err = database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		// Layer 1: Single-use QR token row lock (FOR UPDATE).
 		tok, err := s.qrRepo.FindAndLockForRedemption(ctx, tx, req.QRToken)
 		if err != nil {
@@ -331,6 +321,8 @@ func (s *Service) Dispense(ctx context.Context, actor auth.ActorContext, req Dis
 					"total_dispensed":      newTotal,
 					"prescription_status":  newRxStatus,
 				},
+				IPAddress: req.ClientIP,
+				UserAgent: req.UserAgent,
 			}); err != nil {
 				return err
 			}
@@ -391,6 +383,8 @@ func (s *Service) recordDispenseRejected(ctx context.Context, actorID *uuid.UUID
 		EntityType: "dispensing_event",
 		EntityID:   req.ExpectedPrescriptionID,
 		Payload:    payload,
+		IPAddress:  req.ClientIP,
+		UserAgent:  req.UserAgent,
 	}); err != nil {
 		s.logger.Warn("failed to record dispense rejection audit", "error", err)
 	}
@@ -417,4 +411,26 @@ func nullIfEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func (s *Service) verifiedPharmacyID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+	var (
+		pharmacyID uuid.UUID
+		verified   bool
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT pharmacy_id, is_verified
+		FROM pharmacist_profiles
+		WHERE user_id = $1
+	`, userID).Scan(&pharmacyID, &verified)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, ErrForbiddenPharmacist
+		}
+		return uuid.Nil, fmt.Errorf("lookup pharmacist profile: %w", err)
+	}
+	if !verified {
+		return uuid.Nil, ErrForbiddenPharmacist
+	}
+	return pharmacyID, nil
 }

@@ -150,6 +150,31 @@ func TestPharmacistQRPreviewDataMinimizationAndStatuses(t *testing.T) {
 		}
 	}
 
+	// 4a. Multi-role actor with pharmacist role is allowed to preview.
+	multiTok, _ := auth.SignAccessToken(jwtSecret, auth.ActorContext{
+		UserID: seed.PharmacistUserID,
+		IIN:    "920721402851",
+		Role:   auth.RoleAdmin,
+		Roles:  []string{auth.RoleAdmin, auth.RolePharmacist},
+	}, 15*time.Minute)
+	if code, raw := doReq(http.MethodPost, "/api/v1/pharmacy/qr/preview", multiTok, pharmacy.PreviewRequest{Token: issued.Token}); code != http.StatusOK {
+		t.Fatalf("expected 200 for multi-role pharmacist preview, got %d: %s", code, string(raw))
+	}
+
+	// 4b. Unverified pharmacist profile -> 403 on preview and verify.
+	if _, err := pool.Exec(ctx, `UPDATE pharmacist_profiles SET is_verified = false WHERE user_id = $1`, seed.PharmacistUserID); err != nil {
+		t.Fatalf("unverify pharmacist: %v", err)
+	}
+	if code, _ := doReq(http.MethodPost, "/api/v1/pharmacy/qr/preview", pharmTok, pharmacy.PreviewRequest{Token: issued.Token}); code != http.StatusForbidden {
+		t.Fatalf("expected 403 for unverified pharmacist preview, got %d", code)
+	}
+	if code, _ := doReq(http.MethodGet, "/api/v1/prescriptions/verify/"+issued.Token, pharmTok, nil); code != http.StatusForbidden {
+		t.Fatalf("expected 403 for unverified pharmacist verify, got %d", code)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE pharmacist_profiles SET is_verified = true WHERE user_id = $1`, seed.PharmacistUserID); err != nil {
+		t.Fatalf("re-verify pharmacist: %v", err)
+	}
+
 	// 5. Expired token -> 410 Gone.
 	expiredRaw := "erx_expired_preview_token"
 	if _, err := qrRepo.InsertToken(ctx, itemID, qr.HashToken(expiredRaw), "nonce-exp", time.Now().UTC().Add(-2*time.Minute)); err != nil {

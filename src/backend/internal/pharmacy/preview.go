@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/qr"
 )
 
@@ -82,10 +83,16 @@ type QRPreviewResponse struct {
 
 // PreviewQR validates a single-use QR token for pharmacist preview without consuming it
 // and strictly omits diagnosis and patient allergy records.
-func (s *Service) PreviewQR(ctx context.Context, rawToken string) (*QRPreviewResponse, error) {
+func (s *Service) PreviewQR(ctx context.Context, actor auth.ActorContext, rawToken string) (*QRPreviewResponse, error) {
 	trimmed := strings.TrimSpace(rawToken)
 	if trimmed == "" {
 		return nil, ErrInvalidPreviewRequest
+	}
+	if !actor.HasRole(auth.RolePharmacist) {
+		return nil, ErrForbiddenPharmacist
+	}
+	if _, err := s.verifiedPharmacyID(ctx, actor.UserID); err != nil {
+		return nil, err
 	}
 
 	var (

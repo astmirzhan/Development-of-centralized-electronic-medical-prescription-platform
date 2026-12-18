@@ -623,6 +623,18 @@ func TestConcurrent20GoroutineReplayAuditAndAliasesPG16(t *testing.T) {
 		t.Fatalf("expected >=21 prescription:dispense_rejected entries (bad sig + mismatch + 19 race), got %d", rejectedAuditCount)
 	}
 
+	var auditsWithoutClient int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM audit_logs
+		WHERE action IN ('prescription:dispense', 'prescription:dispense_rejected')
+		  AND (ip_address IS NULL OR ip_address = '' OR ip_address LIKE '%:%' OR user_agent IS NULL OR user_agent = '')
+	`).Scan(&auditsWithoutClient); err != nil {
+		t.Fatalf("count dispense audits without client info: %v", err)
+	}
+	if auditsWithoutClient != 0 {
+		t.Fatalf("expected IP and user agent on all dispense audits, %d missing", auditsWithoutClient)
+	}
+
 	chainRes, err := auditLogger.VerifyChain(ctx, pool)
 	if err != nil {
 		t.Fatalf("VerifyChain: %v", err)
