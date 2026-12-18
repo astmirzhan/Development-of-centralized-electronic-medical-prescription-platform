@@ -137,3 +137,16 @@ func TestCORSPolicyAndAuthMiddleware(t *testing.T) {
 		}
 	})
 }
+
+func TestRedactPathHidesQRToken(t *testing.T) {
+	cases := map[string]string{
+		"/api/v1/prescriptions/verify/abc123": "/api/v1/prescriptions/verify/[redacted]",
+		"/api/v1/prescriptions/verify/":       "/api/v1/prescriptions/verify/",
+		"/api/v1/prescriptions/42":            "/api/v1/prescriptions/42",
+	}
+	for in, want := range cases {
+		if got := redactPath(in); got != want {
+			t.Errorf("redactPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
