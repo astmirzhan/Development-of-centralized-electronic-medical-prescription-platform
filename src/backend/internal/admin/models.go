@@ -97,11 +97,35 @@ type CreateUserRequest struct {
 	MiddleName string   `json:"middle_name,omitempty"`
 	IsActive   *bool    `json:"is_active,omitempty"`
 	Roles      []string `json:"roles"`
+
+	DoctorProfile     *DoctorProfileInput     `json:"doctor_profile,omitempty"`
+	PharmacistProfile *PharmacistProfileInput `json:"pharmacist_profile,omitempty"`
+	PatientProfile    *PatientProfileInput    `json:"patient_profile,omitempty"`
+}
+
+// DoctorProfileInput is required when the new user has the doctor role.
+type DoctorProfileInput struct {
+	LicenseNumber  string `json:"license_number"`
+	Specialization string `json:"specialization"`
+}
+
+// PharmacistProfileInput is required when the new user has the pharmacist role.
+type PharmacistProfileInput struct {
+	PharmacyID           uuid.UUID `json:"pharmacy_id"`
+	SpecialistCertNumber string    `json:"specialist_cert_number"`
+}
+
+// PatientProfileInput is required when the new user has the patient role.
+type PatientProfileInput struct {
+	DateOfBirth      string `json:"date_of_birth"`
+	Gender           string `json:"gender"`
+	BloodGroup       string `json:"blood_group,omitempty"`
+	EmergencyContact string `json:"emergency_contact,omitempty"`
 }
 
 // UpdateUserStatusRequest toggles a user's active status.
 type UpdateUserStatusRequest struct {
-	IsActive bool `json:"is_active"`
+	IsActive *bool `json:"is_active"`
 }
 
 // UpdateUserRolesRequest replaces a user's RBAC roles.

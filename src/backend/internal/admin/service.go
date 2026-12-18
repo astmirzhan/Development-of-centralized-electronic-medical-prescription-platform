@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -86,6 +87,9 @@ func (s *Service) CreateUser(ctx context.Context, actor auth.ActorContext, req C
 	if len(req.Roles) == 0 {
 		return nil, ErrInvalidAdminInput
 	}
+	if err := validateProfiles(&req); err != nil {
+		return nil, err
+	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
@@ -122,9 +126,12 @@ func (s *Service) CreateUser(ctx context.Context, actor auth.ActorContext, req C
 
 // UpdateUserStatus activates or deactivates a user account and audits the change.
 func (s *Service) UpdateUserStatus(ctx context.Context, actor auth.ActorContext, targetUserID uuid.UUID, req UpdateUserStatusRequest) (*AdminUserDTO, error) {
+	if req.IsActive == nil {
+		return nil, ErrInvalidAdminInput
+	}
 	var updated *AdminUserDTO
 	err := s.repo.WithTx(ctx, func(tx pgx.Tx) error {
-		u, err := s.repo.UpdateUserStatusTx(ctx, tx, targetUserID, req.IsActive)
+		u, err := s.repo.UpdateUserStatusTx(ctx, tx, targetUserID, *req.IsActive)
 		if err != nil {
 			return err
 		}
@@ -284,4 +291,48 @@ func validateFormsInput(forms []MedicationFormInput) bool {
 		}
 	}
 	return true
+}
+
+func validateProfiles(req *CreateUserRequest) error {
+	if slices.Contains(req.Roles, auth.RoleDoctor) {
+		p := req.DoctorProfile
+		if p == nil {
+			return ErrInvalidAdminInput
+		}
+		p.LicenseNumber = strings.TrimSpace(p.LicenseNumber)
+		p.Specialization = strings.TrimSpace(p.Specialization)
+		if p.LicenseNumber == "" || p.Specialization == "" {
+			return ErrInvalidAdminInput
+		}
+	} else {
+		req.DoctorProfile = nil
+	}
+
+	if slices.Contains(req.Roles, auth.RolePharmacist) {
+		p := req.PharmacistProfile
+		if p == nil {
+			return ErrInvalidAdminInput
+		}
+		p.SpecialistCertNumber = strings.TrimSpace(p.SpecialistCertNumber)
+		if p.PharmacyID == uuid.Nil || p.SpecialistCertNumber == "" {
+			return ErrInvalidAdminInput
+		}
+	} else {
+		req.PharmacistProfile = nil
+	}
+
+	if slices.Contains(req.Roles, auth.RolePatient) {
+		p := req.PatientProfile
+		if p == nil {
+			return ErrInvalidAdminInput
+		}
+		p.Gender = strings.ToLower(strings.TrimSpace(p.Gender))
+		if _, err := time.Parse("2006-01-02", strings.TrimSpace(p.DateOfBirth)); err != nil || p.Gender == "" {
+			return ErrInvalidAdminInput
+		}
+		p.DateOfBirth = strings.TrimSpace(p.DateOfBirth)
+	} else {
+		req.PatientProfile = nil
+	}
+	return nil
 }

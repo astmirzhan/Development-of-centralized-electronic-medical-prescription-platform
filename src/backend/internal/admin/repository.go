@@ -232,7 +232,51 @@ func (r *PGRepository) CreateUserTx(ctx context.Context, tx pgx.Tx, userID, admi
 	if err := assignRolesTx(ctx, tx, userID, adminID, req.Roles, true); err != nil {
 		return nil, err
 	}
+	if err := insertProfilesTx(ctx, tx, userID, req); err != nil {
+		return nil, err
+	}
 	return loadAdminUserTx(ctx, tx, userID)
+}
+
+func insertProfilesTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, req CreateUserRequest) error {
+	if p := req.DoctorProfile; p != nil {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO doctor_profiles (user_id, license_number, specialization, is_verified)
+			VALUES ($1, $2, $3, true)
+		`, userID, p.LicenseNumber, p.Specialization); err != nil {
+			return profileInsertError("doctor", err)
+		}
+	}
+	if p := req.PharmacistProfile; p != nil {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO pharmacist_profiles (user_id, pharmacy_id, specialist_cert_number, is_verified)
+			VALUES ($1, $2, $3, true)
+		`, userID, p.PharmacyID, p.SpecialistCertNumber); err != nil {
+			return profileInsertError("pharmacist", err)
+		}
+	}
+	if p := req.PatientProfile; p != nil {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO patient_profiles (user_id, date_of_birth, gender, blood_group, emergency_contact)
+			VALUES ($1, $2::date, $3, $4, $5)
+		`, userID, p.DateOfBirth, p.Gender, nullStr(p.BloodGroup), nullStr(p.EmergencyContact)); err != nil {
+			return profileInsertError("patient", err)
+		}
+	}
+	return nil
+}
+
+func profileInsertError(kind string, err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return ErrDuplicateUser
+		case "23503", "22001":
+			return ErrInvalidAdminInput
+		}
+	}
+	return fmt.Errorf("insert %s profile: %w", kind, err)
 }
 
 // UpdateUserStatusTx updates users.is_active and revokes active refresh tokens on deactivation.

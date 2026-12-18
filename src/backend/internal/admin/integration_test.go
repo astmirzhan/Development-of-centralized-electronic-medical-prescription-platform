@@ -99,6 +99,16 @@ func TestAdminUsersMedicationsAndAuditAPI(t *testing.T) {
 		LastName:  "Omarov",
 		Roles:     []string{auth.RolePharmacist},
 	}
+	respNoProfile := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, newUserReq)
+	respNoProfile.Body.Close()
+	if respNoProfile.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 creating pharmacist without profile, got %d", respNoProfile.StatusCode)
+	}
+
+	newUserReq.PharmacistProfile = &admin.PharmacistProfileInput{
+		PharmacyID:           seed.PharmacyOrgID,
+		SpecialistCertNumber: "PH-CERT-0999",
+	}
 	respCreate := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, newUserReq)
 	defer respCreate.Body.Close()
 	if respCreate.StatusCode != http.StatusCreated {
@@ -108,6 +118,44 @@ func TestAdminUsersMedicationsAndAuditAPI(t *testing.T) {
 	_ = json.NewDecoder(respCreate.Body).Decode(&createdUser)
 	if createdUser.ID == uuid.Nil || len(createdUser.Roles) != 1 || createdUser.Roles[0] != auth.RolePharmacist {
 		t.Fatalf("unexpected created user: %+v", createdUser)
+	}
+
+	var pharmVerified bool
+	if err := pool.QueryRow(ctx, `
+		SELECT is_verified FROM pharmacist_profiles WHERE user_id = $1 AND pharmacy_id = $2
+	`, createdUser.ID, seed.PharmacyOrgID).Scan(&pharmVerified); err != nil {
+		t.Fatalf("expected pharmacist profile for created user: %v", err)
+	}
+	if !pharmVerified {
+		t.Fatal("expected admin-created pharmacist profile to be verified")
+	}
+
+	patientReq := admin.CreateUserRequest{
+		IIN:       "000101500777",
+		Phone:     "+77019992222",
+		Password:  "SecurePass123!",
+		FirstName: "Aruzhan",
+		LastName:  "Saparova",
+		Roles:     []string{auth.RolePatient},
+		PatientProfile: &admin.PatientProfileInput{
+			DateOfBirth: "2000-01-01",
+			Gender:      "female",
+		},
+	}
+	respPatient := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, patientReq)
+	if respPatient.StatusCode != http.StatusCreated {
+		respPatient.Body.Close()
+		t.Fatalf("expected 201 creating patient, got %d", respPatient.StatusCode)
+	}
+	var createdPatient admin.AdminUserDTO
+	_ = json.NewDecoder(respPatient.Body).Decode(&createdPatient)
+	respPatient.Body.Close()
+	var patientProfiles int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM patient_profiles WHERE user_id = $1`, createdPatient.ID).Scan(&patientProfiles); err != nil {
+		t.Fatalf("count patient profiles: %v", err)
+	}
+	if patientProfiles != 1 {
+		t.Fatalf("expected patient profile for created patient, got %d", patientProfiles)
 	}
 
 	respDup := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, newUserReq)
@@ -124,7 +172,14 @@ func TestAdminUsersMedicationsAndAuditAPI(t *testing.T) {
 		t.Fatalf("insert refresh token: %v", err)
 	}
 
-	respDeact := doReq(http.MethodPatch, "/api/v1/admin/users/"+createdUser.ID.String()+"/status", adminTok, admin.UpdateUserStatusRequest{IsActive: false})
+	respEmptyStatus := doReq(http.MethodPatch, "/api/v1/admin/users/"+createdUser.ID.String()+"/status", adminTok, map[string]any{})
+	respEmptyStatus.Body.Close()
+	if respEmptyStatus.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on status update without is_active, got %d", respEmptyStatus.StatusCode)
+	}
+
+	inactive := false
+	respDeact := doReq(http.MethodPatch, "/api/v1/admin/users/"+createdUser.ID.String()+"/status", adminTok, admin.UpdateUserStatusRequest{IsActive: &inactive})
 	respDeact.Body.Close()
 	if respDeact.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on deactivate user, got %d", respDeact.StatusCode)
@@ -205,8 +260,20 @@ func TestAdminUsersMedicationsAndAuditAPI(t *testing.T) {
 	}
 	var auditRes admin.AuditLogListResponse
 	_ = json.NewDecoder(respAudit.Body).Decode(&auditRes)
-	if auditRes.Total != 1 || len(auditRes.Logs) != 1 {
-		t.Fatalf("expected 1 admin:user_created log, got %+v", auditRes)
+	if auditRes.Total != 2 || len(auditRes.Logs) != 2 {
+		t.Fatalf("expected 2 admin:user_created logs, got %+v", auditRes)
+	}
+
+	today := time.Now().UTC().Format("2006-01-02")
+	respToday := doReq(http.MethodGet, "/api/v1/admin/audit-logs?action=admin:user_created&from="+today+"&to="+today, adminTok, nil)
+	defer respToday.Body.Close()
+	if respToday.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 querying audit logs by date, got %d", respToday.StatusCode)
+	}
+	var todayRes admin.AuditLogListResponse
+	_ = json.NewDecoder(respToday.Body).Decode(&todayRes)
+	if todayRes.Total != 2 {
+		t.Fatalf("expected date-only to= to include the whole day, got %d logs", todayRes.Total)
 	}
 
 	respVerify := doReq(http.MethodGet, "/api/v1/admin/audit-logs/verify", adminTok, nil)

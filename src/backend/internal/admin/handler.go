@@ -81,6 +81,9 @@ func (h *Handler) QueryAuditLogs(w http.ResponseWriter, r *http.Request) {
 			httpserver.Error(w, http.StatusBadRequest, "INVALID_TIME_RANGE", "to must be RFC3339 or YYYY-MM-DD")
 			return
 		}
+		if isDateOnly(toStr) {
+			t = t.Add(24*time.Hour - time.Nanosecond)
+		}
 		filter.To = &t
 	}
 
@@ -266,6 +269,11 @@ func parseIntDefault(raw string, def int) int {
 		return def
 	}
 	return v
+}
+
+func isDateOnly(raw string) bool {
+	_, err := time.Parse("2006-01-02", raw)
+	return err == nil
 }
 
 func parseFlexibleTime(raw string) (time.Time, error) {
