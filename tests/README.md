@@ -26,18 +26,19 @@ Verified against local PostgreSQL 16.11 (`go test -count=1 -cover -coverprofile=
 
 | Package | Coverage | Notes |
 |---|---|---|
-| `internal/cds` | `87.4%` | Clinical checks (DDI, allergies, pediatric age, stewardship) |
-| `internal/httpserver` | `86.4%` | Router, health, CORS/logging, Swagger UI, `/api/v1/openapi.yaml` |
-| `internal/pki` | `86.1%` | NCANode HTTP verifier, HMAC-SHA256 `MockVerifier` |
-| `internal/auth` | `83.7%` | Password, EDS, OTP + lockout, refresh rotation, RBAC + `auth:forbidden` |
-| `internal/pharmacy` | `83.7%` | QR preview data minimization, 20-goroutine replay race, partial/full dispense |
-| `internal/catalogs` | `83.2%` | `<100ms` trigram ICD-10 and batch-loaded INN medication autocomplete |
-| `internal/qr` | `81.6%` | Single-use opaque token generation & cross-patient isolation |
-| `internal/audit` | `77.5%` | Tamper-evident hash-chained `audit_logs` append & `VerifyChain` |
-| `internal/patients` | `74.0%` | Patient demographics, allergy lookup & paginated Rx history |
-| `internal/admin` | `71.9%` | Audit query/verify, user CRUD/status/roles, INN catalog CRUD |
-| `internal/prescriptions` | `71.3%` | Lifecycle (`POST`, `GET`, `/me/prescriptions`, cancel), canonical JSON, EDS signing |
-| `internal/config` | `63.8%` | Typed env config parsing and production guards |
-| `internal/database` | `17.1%` | Schema migrations (`000001`, `000002`) up/down/up cycle (24 tables) |
-| `internal/seed` | `4.3%` | Idempotent synthetic data seeding |
-| **Total (`coverage.out`)** | **`66.4%`** | Includes `cmd/api`, `cmd/seed`, `internal/testutil` (`0.0%`) |
+| `internal/httpserver` | `85.6%` | Router, health, CORS/logging, Swagger UI, `/api/v1/openapi.yaml` |
+| `internal/cds` | `84.5%` | Clinical checks (DDI, allergies, pediatric age, stewardship) |
+| `internal/pki` | `84.3%` | NCANode HTTP verifier, HMAC-SHA256 `MockVerifier` |
+| `internal/pharmacy` | `83.3%` | QR preview data minimization + verified pharmacist, 20-goroutine replay race, partial/full dispense |
+| `internal/auth` | `82.5%` | Password, EDS challenge, OTP lockout + resend cooldown, refresh rotation, scoped logout, RBAC + `auth:forbidden` |
+| `internal/qr` | `80.4%` | Single-use opaque token generation & cross-patient isolation |
+| `internal/catalogs` | `80.2%` | `<100ms` trigram ICD-10 and batch-loaded INN medication autocomplete |
+| `internal/audit` | `75.0%` | Tamper-evident hash-chained `audit_logs` append & `VerifyChain` |
+| `internal/admin` | `71.5%` | Audit query/verify, user CRUD with role profiles, status/roles, INN catalog CRUD |
+| `internal/patients` | `71.2%` | Patient demographics, allergy lookup & paginated Rx history |
+| `internal/prescriptions` | `69.2%` | Lifecycle (`POST`, `GET`, `/me/prescriptions`, cancel + QR expiry), list param validation, canonical JSON, EDS signing |
+| `internal/config` | `63.9%` | Typed env config parsing and production guards |
+| `internal/database` | `20.6%` | Schema migrations (`000001`, `000002`) up/down/up cycle (24 tables) |
+| `internal/seed` | `4.7%` | Idempotent synthetic data seeding |
+| `api` | — | Contract test: OpenAPI request/response schemas match Go structs |
+| **Total (`coverage.out`)** | **`70.1%`** | Includes `cmd/api`, `cmd/seed`, `internal/testutil` (`0.0%`) |
