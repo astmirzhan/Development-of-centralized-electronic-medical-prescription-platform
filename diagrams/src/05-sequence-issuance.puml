@@ -23,7 +23,7 @@ DB --> API : Patient demographics + allergies
 API --> Doc : 200 OK (PatientProfileResponse)
 
 == 2. Clinical Decision Support (CDS) Check ==
-Doc -> API : POST /api/v1/cds/check\n(patient_id, diagnosis_code, items[])
+Doc -> API : POST /api/v1/cds/check\n(patient_id, diagnosis_id, medicine_form_ids[], justification)
 API -> CDS : Evaluate(req)
 activate CDS
 par Parallel DB lookups (ANY($1), batch queries)
@@ -35,11 +35,14 @@ par Parallel DB lookups (ANY($1), batch queries)
 end
 CDS -> CDS : Evaluate DDI, allergies, pediatric age rules,\nantibiotic stewardship
 alt Critical contraindication (allergy / critical DDI / under-age)
-  CDS --> API : status = "block" + warnings[]
-  API --> Doc : 200 OK (decision=block; issuance prevented)
-else Moderate warning without override OR allowed
-  CDS --> API : status = "warn" / "allow"
-  API --> Doc : 200 OK (CDSCheckResponse)
+  CDS --> API : {allowed=false, requires_justification=false, warnings[]}
+  API --> Doc : 200 OK (CheckResult; issuance prevented)
+else Warning that needs a justification note
+  CDS --> API : {allowed=false, requires_justification=true, warnings[]}
+  API --> Doc : 200 OK (CheckResult; resubmit with justification)
+else No blocking findings
+  CDS --> API : {allowed=true, requires_justification=false, warnings[]}
+  API --> Doc : 200 OK (CheckResult)
 end
 deactivate CDS
 
@@ -70,7 +73,7 @@ else Signature & OCSP valid
   RxSvc -> DB : BEGIN TX\nSELECT ... FROM prescriptions WHERE id=$1 FOR UPDATE OF p
   RxSvc -> DB : INSERT INTO signatures (entity_type='prescription', entity_id=id)
   RxSvc -> DB : UPDATE prescriptions SET status='active' WHERE id=$1 AND status='draft'
-  RxSvc -> DB : Append hash-chained audit_logs ('prescription:signed')\nCOMMIT
+  RxSvc -> DB : Append hash-chained audit_logs ('prescription:sign')\nCOMMIT
   DB --> RxSvc : Committed
   RxSvc --> Doc : 200 OK (status='active', signature_id)
 end

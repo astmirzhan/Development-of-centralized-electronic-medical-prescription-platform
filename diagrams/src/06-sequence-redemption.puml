@@ -32,9 +32,12 @@ end
 
 == 2. Pharmacist QR Preview (Data Minimization) ==
 Pharm -> API : POST /api/v1/pharmacy/qr/preview {token}\n(or GET /api/v1/prescriptions/verify/{token})
-API -> PharmSvc : PreviewQR(token)
+API -> PharmSvc : PreviewQR(actor, token)
+PharmSvc -> DB : Verify pharmacist_profiles.is_verified == true
 PharmSvc -> DB : Lookup qr_tokens by SHA-256(token)
-alt Unknown token
+alt Pharmacist profile missing or unverified
+  PharmSvc --> Pharm : 403 FORBIDDEN
+else Unknown token
   PharmSvc --> Pharm : 404 QR_TOKEN_NOT_FOUND
 else Expired token
   PharmSvc --> Pharm : 410 QR_TOKEN_EXPIRED
