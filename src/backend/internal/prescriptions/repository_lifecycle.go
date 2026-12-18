@@ -303,6 +303,15 @@ func (r *PGRepository) CancelTx(ctx context.Context, tx pgx.Tx, prescriptionID, 
 	`, prescriptionID, reasonPtr, actorID); err != nil {
 		return nil, fmt.Errorf("cancel prescription: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE qr_tokens
+		SET expires_at = NOW()
+		WHERE is_consumed = false
+		  AND expires_at > NOW()
+		  AND prescription_item_id IN (SELECT id FROM prescription_items WHERE prescription_id = $1)
+	`, prescriptionID); err != nil {
+		return nil, fmt.Errorf("expire qr tokens on cancel: %w", err)
+	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE prescription_items

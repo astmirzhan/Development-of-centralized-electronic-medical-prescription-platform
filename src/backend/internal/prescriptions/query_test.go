@@ -147,6 +147,19 @@ func TestPrescriptionLifecycleCreateListDetailCancel(t *testing.T) {
 		t.Fatalf("expected 1 draft rx in admin list, got %d", adminList.Total)
 	}
 
+	for _, q := range []string{"limit=abc", "limit=0", "offset=-1", "status=unknown"} {
+		respBad := doReq(http.MethodGet, "/api/v1/prescriptions?"+q, adminTok, nil)
+		respBad.Body.Close()
+		if respBad.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 for /prescriptions?%s, got %d", q, respBad.StatusCode)
+		}
+		respBadMine := doReq(http.MethodGet, "/api/v1/me/prescriptions?"+q, patientTok, nil)
+		respBadMine.Body.Close()
+		if respBadMine.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 for /me/prescriptions?%s, got %d", q, respBadMine.StatusCode)
+		}
+	}
+
 	// 4. GET /prescriptions/{id}: owner -> 200; cross-patient -> 403 + auth:forbidden in audit_logs.
 	respOwnerDetail := doReq(http.MethodGet, "/api/v1/prescriptions/"+created.ID.String(), patientTok, nil)
 	respOwnerDetail.Body.Close()
@@ -171,7 +184,13 @@ func TestPrescriptionLifecycleCreateListDetailCancel(t *testing.T) {
 		t.Fatalf("expected 1 auth:forbidden audit record, got %d", forbiddenLogs)
 	}
 
-	// 5. Cancel draft prescription -> 200; second cancel -> 409 Conflict.
+	// 5. Cancel draft prescription -> 200 and live QR tokens expire; second cancel -> 409 Conflict.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO qr_tokens (prescription_item_id, token_hash, nonce, expires_at)
+		VALUES ($1, 'cancel-test-token-hash', 'cancel-test-nonce', NOW() + INTERVAL '1 hour')
+	`, created.Items[0].ID); err != nil {
+		t.Fatalf("insert qr token: %v", err)
+	}
 	respCancel := doReq(http.MethodPatch, "/api/v1/prescriptions/"+created.ID.String()+"/cancel", doctorTok, prescriptions.CancelRequest{
 		Reason: "Patient switched therapy",
 	})
@@ -183,6 +202,16 @@ func TestPrescriptionLifecycleCreateListDetailCancel(t *testing.T) {
 	_ = json.NewDecoder(respCancel.Body).Decode(&cancelled)
 	if cancelled.Status != "cancelled" || cancelled.Items[0].Status != "cancelled" {
 		t.Fatalf("expected cancelled statuses, got rx=%s item=%s", cancelled.Status, cancelled.Items[0].Status)
+	}
+
+	var liveTokens int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM qr_tokens WHERE prescription_item_id = $1 AND expires_at > NOW()
+	`, created.Items[0].ID).Scan(&liveTokens); err != nil {
+		t.Fatalf("count live qr tokens: %v", err)
+	}
+	if liveTokens != 0 {
+		t.Fatalf("expected QR tokens to expire on cancel, got %d live", liveTokens)
 	}
 
 	respDoubleCancel := doReq(http.MethodPatch, "/api/v1/prescriptions/"+created.ID.String()+"/cancel", doctorTok, prescriptions.CancelRequest{

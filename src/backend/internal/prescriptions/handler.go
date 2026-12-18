@@ -145,13 +145,15 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
-	offset, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("offset")))
+	page, ok := parseListParams(w, r)
+	if !ok {
+		return
+	}
 	filter := ListFilter{
-		Status:     r.URL.Query().Get("status"),
+		Status:     page.status,
 		PatientIIN: r.URL.Query().Get("patient_iin"),
-		Limit:      limit,
-		Offset:     offset,
+		Limit:      page.limit,
+		Offset:     page.offset,
 	}
 	if docStr := strings.TrimSpace(r.URL.Query().Get("doctor_id")); docStr != "" {
 		docID, err := uuid.Parse(docStr)
@@ -182,12 +184,14 @@ func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
-	offset, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("offset")))
+	page, ok := parseListParams(w, r)
+	if !ok {
+		return
+	}
 	res, err := h.lifecycle.List(r.Context(), actor, ListFilter{
-		Status: r.URL.Query().Get("status"),
-		Limit:  limit,
-		Offset: offset,
+		Status: page.status,
+		Limit:  page.limit,
+		Offset: page.offset,
 	})
 	if err != nil {
 		h.writeError(w, err)
@@ -214,7 +218,7 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := h.lifecycle.GetFullDetail(r.Context(), prescriptionID, actor, r.RemoteAddr, r.UserAgent())
+	res, err := h.lifecycle.GetFullDetail(r.Context(), prescriptionID, actor, auth.ClientIP(r), r.UserAgent())
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -284,4 +288,46 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 		h.logger.Error("prescription signing request failed", "error", err)
 		httpserver.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to process prescription signature")
 	}
+}
+
+var listStatuses = map[string]struct{}{
+	"":                    {},
+	"draft":               {},
+	"active":              {},
+	"partially_dispensed": {},
+	"fully_dispensed":     {},
+	"expired":             {},
+	"cancelled":           {},
+}
+
+type listParams struct {
+	status string
+	limit  int
+	offset int
+}
+
+func parseListParams(w http.ResponseWriter, r *http.Request) (listParams, bool) {
+	q := r.URL.Query()
+	p := listParams{status: strings.ToLower(strings.TrimSpace(q.Get("status")))}
+	if _, ok := listStatuses[p.status]; !ok {
+		httpserver.Error(w, http.StatusBadRequest, "INVALID_STATUS", "unsupported prescription status filter")
+		return p, false
+	}
+	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 {
+			httpserver.Error(w, http.StatusBadRequest, "INVALID_LIMIT", "limit must be a positive integer")
+			return p, false
+		}
+		p.limit = v
+	}
+	if raw := strings.TrimSpace(q.Get("offset")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 {
+			httpserver.Error(w, http.StatusBadRequest, "INVALID_OFFSET", "offset must be a non-negative integer")
+			return p, false
+		}
+		p.offset = v
+	}
+	return p, true
 }
