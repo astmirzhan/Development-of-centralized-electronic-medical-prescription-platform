@@ -144,7 +144,7 @@ The end-to-end protocol interactions are formalized in two UML 2.x PlantUML sequ
 Key architectural invariants captured in these diagrams:
 - **Pre-lock EDS verification:** Both doctor signing (`POST /api/v1/prescriptions/{id}/sign`) and pharmacist dispensing (`POST /api/v1/dispensing`, `POST /api/v1/pharmacy/dispense`, `PATCH /api/v1/prescriptions/{id}/dispense`) invoke `NCANode` / `MockVerifier` CMS+OCSP checks *before* opening a PostgreSQL transaction or acquiring `SELECT ... FOR UPDATE` row locks.
 - **Pessimistic anti-replay & partial dispensing lock ordering:** Inside one PostgreSQL transaction, dispensing locks `qr_tokens` first and `prescription_items` + `prescriptions` (`FOR UPDATE OF pi, p`) second, updating `quantity_dispensed`, item/prescription statuses (`partially_dispensed` / `fully_dispensed`), `signatures`, `dispensing_events`, and hash-chained `audit_logs` atomically. Rejections after rollback record `prescription:dispense_rejected` outside the rolled-back transaction.
-- **Clinical data minimization for pharmacists:** `POST /api/v1/pharmacy/qr/preview` and `GET /api/v1/prescriptions/verify/{token}` omit `icd10_codes`, clinical `notes`, and `patient_allergies`, returning `409` with `prior_dispense` metadata if a token was already consumed.
+- **Clinical data minimization for pharmacists:** `POST /api/v1/pharmacy/qr/preview` and `GET /api/v1/prescriptions/verify/{token}` omit `icd10_codes`, clinical `notes`, and `patient_allergies`, returning `409` with `prior_dispense` metadata if a token was already consumed. Both require a verified pharmacist profile (`pharmacist_profiles.is_verified`); the token in the GET path is redacted from request logs, so the POST variant is preferred.
 
 To re-render the diagrams locally using Docker:
 
