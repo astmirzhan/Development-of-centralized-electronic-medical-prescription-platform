@@ -21,13 +21,18 @@ import (
 )
 
 const (
-	otpTTL         = 5 * time.Minute
-	otpMaxAttempts = 5
+	otpTTL            = 5 * time.Minute
+	otpMaxAttempts    = 5
+	otpResendCooldown = 60 * time.Second
+
+	edsChallengeTTL      = 2 * time.Minute
+	edsChallengeMaxAlive = 10000
 )
 
 type otpChallenge struct {
 	UserID    uuid.UUID
 	CodeHash  string
+	IssuedAt  time.Time
 	ExpiresAt time.Time
 	Attempts  int
 }
@@ -44,7 +49,11 @@ type Service struct {
 
 	otpMu    sync.Mutex
 	otpStore map[string]*otpChallenge
-	nowFn    func() time.Time
+
+	edsMu         sync.Mutex
+	edsChallenges map[string]time.Time
+
+	nowFn func() time.Time
 }
 
 // NewService constructs an authentication Service.
@@ -61,15 +70,16 @@ func NewService(
 		logger = slog.Default()
 	}
 	return &Service{
-		repo:        repo,
-		jwtSvc:      jwtSvc,
-		verifier:    verifier,
-		auditLogger: auditLogger,
-		logger:      logger,
-		appEnv:      strings.ToLower(strings.TrimSpace(appEnv)),
-		smsProvider: strings.ToLower(strings.TrimSpace(smsProvider)),
-		otpStore:    make(map[string]*otpChallenge),
-		nowFn:       func() time.Time { return time.Now().UTC() },
+		repo:          repo,
+		jwtSvc:        jwtSvc,
+		verifier:      verifier,
+		auditLogger:   auditLogger,
+		logger:        logger,
+		appEnv:        strings.ToLower(strings.TrimSpace(appEnv)),
+		smsProvider:   strings.ToLower(strings.TrimSpace(smsProvider)),
+		otpStore:      make(map[string]*otpChallenge),
+		edsChallenges: make(map[string]time.Time),
+		nowFn:         func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -109,14 +119,19 @@ func (s *Service) LoginEDS(ctx context.Context, req LoginEDSRequest, ip, ua stri
 	if !IsValidIIN(iin) {
 		return nil, ErrInvalidIIN
 	}
-	if strings.TrimSpace(req.Challenge) == "" {
+	challenge := strings.TrimSpace(req.Challenge)
+	if challenge == "" {
 		return nil, ErrChallengeInvalid
 	}
 	if s.verifier == nil {
 		return nil, pki.ErrVerifierUnavailable
 	}
+	if !s.consumeEDSChallenge(challenge) {
+		s.recordAuthAudit(ctx, nil, "auth:login_eds_failed", map[string]any{"iin": iin, "reason": "challenge_not_issued"}, ip, ua)
+		return nil, ErrChallengeNotIssued
+	}
 
-	verified, err := s.verifier.VerifyCMS(ctx, req.CMSSignature, []byte(req.Challenge), iin)
+	verified, err := s.verifier.VerifyCMS(ctx, req.CMSSignature, []byte(challenge), iin)
 	if err != nil {
 		s.recordAuthAudit(ctx, nil, "auth:login_eds_failed", map[string]any{"iin": iin, "reason": err.Error()}, ip, ua)
 		return nil, err
@@ -142,6 +157,46 @@ func (s *Service) LoginEDS(ctx context.Context, req LoginEDSRequest, ip, ua stri
 	return s.issueTokenPair(ctx, acc, "auth:login_eds", req.DeviceInfo, ip, ua)
 }
 
+// IssueEDSChallenge returns a single-use nonce that the client must sign for LoginEDS.
+func (s *Service) IssueEDSChallenge() (*EDSChallengeResponse, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate eds challenge: %w", err)
+	}
+	challenge := "erx-login:" + hex.EncodeToString(buf)
+	now := s.nowFn()
+	expiresAt := now.Add(edsChallengeTTL)
+
+	s.edsMu.Lock()
+	defer s.edsMu.Unlock()
+	for c, exp := range s.edsChallenges {
+		if !exp.After(now) {
+			delete(s.edsChallenges, c)
+		}
+	}
+	if len(s.edsChallenges) >= edsChallengeMaxAlive {
+		return nil, ErrTooManyChallenges
+	}
+	s.edsChallenges[challenge] = expiresAt
+
+	return &EDSChallengeResponse{
+		Challenge:        challenge,
+		ExpiresAt:        expiresAt,
+		ExpiresInSeconds: int(edsChallengeTTL.Seconds()),
+	}, nil
+}
+
+func (s *Service) consumeEDSChallenge(challenge string) bool {
+	s.edsMu.Lock()
+	defer s.edsMu.Unlock()
+	exp, ok := s.edsChallenges[challenge]
+	if !ok {
+		return false
+	}
+	delete(s.edsChallenges, challenge)
+	return exp.After(s.nowFn())
+}
+
 // RequestOTP generates a 6-digit SMS code for a patient account and records it in notifications.
 func (s *Service) RequestOTP(ctx context.Context, req OTPRequestInput) (*OTPRequestResponse, error) {
 	phone := normalizePhone(req.Phone)
@@ -164,18 +219,33 @@ func (s *Service) RequestOTP(ctx context.Context, req OTPRequestInput) (*OTPRequ
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := s.nowFn().Add(otpTTL)
+	now := s.nowFn()
+	expiresAt := now.Add(otpTTL)
 
 	s.otpMu.Lock()
+	if prev, ok := s.otpStore[phone]; ok && prev.ExpiresAt.After(now) {
+		if prev.Attempts >= otpMaxAttempts {
+			s.otpMu.Unlock()
+			return nil, ErrOTPTooManyAttempts
+		}
+		if now.Before(prev.IssuedAt.Add(otpResendCooldown)) {
+			s.otpMu.Unlock()
+			return nil, ErrOTPResendTooSoon
+		}
+	}
 	s.otpStore[phone] = &otpChallenge{
 		UserID:    acc.ID,
 		CodeHash:  hashOTP(phone, code),
+		IssuedAt:  now,
 		ExpiresAt: expiresAt,
-		Attempts:  0,
 	}
 	s.otpMu.Unlock()
 
-	smsText := fmt.Sprintf("eRx verification code: %s (valid for 5 minutes)", code)
+	shownCode := "******"
+	if s.debugOTPEnabled() {
+		shownCode = code
+	}
+	smsText := fmt.Sprintf("eRx verification code: %s (valid for 5 minutes)", shownCode)
 	if err := s.repo.InsertSMSNotification(ctx, acc.ID, phone, smsText, "sent"); err != nil {
 		return nil, err
 	}
@@ -186,10 +256,14 @@ func (s *Service) RequestOTP(ctx context.Context, req OTPRequestInput) (*OTPRequ
 		ExpiresAt:        expiresAt,
 		ExpiresInSeconds: int(otpTTL.Seconds()),
 	}
-	if s.smsProvider == "console" && (s.appEnv == "development" || s.appEnv == "test" || s.appEnv == "") {
+	if s.debugOTPEnabled() {
 		resp.DebugCode = code
 	}
 	return resp, nil
+}
+
+func (s *Service) debugOTPEnabled() bool {
+	return s.smsProvider == "console" && (s.appEnv == "development" || s.appEnv == "test" || s.appEnv == "")
 }
 
 // VerifyOTP validates the patient's OTP code and issues a JWT + refresh token pair.
@@ -290,7 +364,7 @@ func (s *Service) Logout(ctx context.Context, req LogoutRequest, actor ActorCont
 	if strings.TrimSpace(req.RefreshToken) == "" {
 		return ErrRefreshTokenInvalid
 	}
-	if err := s.repo.RevokeRefreshToken(ctx, HashRefreshToken(req.RefreshToken)); err != nil {
+	if err := s.repo.RevokeRefreshToken(ctx, HashRefreshToken(req.RefreshToken), actor.UserID); err != nil {
 		return err
 	}
 	actorID := actor.UserID
@@ -309,6 +383,9 @@ func (s *Service) Me(ctx context.Context, actor ActorContext) (*UserProfileDTO, 
 }
 
 func (s *Service) issueTokenPair(ctx context.Context, acc *UserAccount, auditAction, deviceInfo, ip, ua string) (*TokenPairResponse, error) {
+	if len(acc.Roles) == 0 {
+		return nil, ErrAccountNotVerified
+	}
 	actor := ActorContext{
 		UserID: acc.ID,
 		IIN:    acc.IIN,

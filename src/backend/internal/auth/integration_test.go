@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ type authTestHarness struct {
 	pool        *pgxpool.Pool
 	auditLogger *audit.PGLogger
 	server      *httptest.Server
+	clockOffset *atomic.Int64
 }
 
 func newAuthTestHarness(t *testing.T) *authTestHarness {
@@ -45,6 +47,10 @@ func newAuthTestHarness(t *testing.T) *authTestHarness {
 	repo := auth.NewPGRepository(pool)
 	jwtSvc := auth.NewJWTService(testJWTSigningKey, 15*time.Minute, 24*time.Hour)
 	authSvc := auth.NewService(repo, jwtSvc, verifier, auditLogger, "test", "console", nil)
+	clockOffset := new(atomic.Int64)
+	authSvc.SetClock(func() time.Time {
+		return time.Now().UTC().Add(time.Duration(clockOffset.Load()))
+	})
 	authHandler := auth.NewHandler(authSvc, nil)
 
 	qrRepo := qr.NewPGRepository(pool)
@@ -74,7 +80,25 @@ func newAuthTestHarness(t *testing.T) *authTestHarness {
 		pool:        pool,
 		auditLogger: auditLogger,
 		server:      srv,
+		clockOffset: clockOffset,
 	}
+}
+
+func (h *authTestHarness) advanceClock(d time.Duration) {
+	h.clockOffset.Add(int64(d))
+}
+
+func (h *authTestHarness) edsChallenge(t *testing.T) string {
+	t.Helper()
+	resp := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds/challenge", "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on EDS challenge, got %d", resp.StatusCode)
+	}
+	ch := decodeBody[auth.EDSChallengeResponse](t, resp)
+	if ch.Challenge == "" {
+		t.Fatal("empty EDS challenge")
+	}
+	return ch.Challenge
 }
 
 func (h *authTestHarness) doJSON(t *testing.T, method, path, bearer string, body any) *http.Response {
@@ -187,6 +211,23 @@ func TestAuthPasswordRefreshLogoutAndMe(t *testing.T) {
 		t.Fatalf("expected 401 on reused refresh token, got %d", respReuse.StatusCode)
 	}
 
+	// 5a. Another user cannot revoke this refresh token via logout.
+	respPatientLogin := h.doJSON(t, http.MethodPost, "/api/v1/auth/login", "", auth.LoginPasswordRequest{
+		IIN:      "981105303419",
+		Password: seed.DemoPassword,
+	})
+	if respPatientLogin.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on patient login, got %d", respPatientLogin.StatusCode)
+	}
+	patientPair := decodeBody[auth.TokenPairResponse](t, respPatientLogin)
+	respForeignLogout := h.doJSON(t, http.MethodPost, "/api/v1/auth/logout", patientPair.AccessToken, auth.LogoutRequest{
+		RefreshToken: rotated.RefreshToken,
+	})
+	respForeignLogout.Body.Close()
+	if respForeignLogout.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on logout with another user's refresh token, got %d", respForeignLogout.StatusCode)
+	}
+
 	// 6. Logout revokes rotated refresh token -> subsequent refresh returns 401.
 	respLogout := h.doJSON(t, http.MethodPost, "/api/v1/auth/logout", rotated.AccessToken, auth.LogoutRequest{
 		RefreshToken: rotated.RefreshToken,
@@ -223,7 +264,7 @@ func TestAuthEDSLoginAndOTPFlow(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Valid doctor EDS login -> 200.
-	challenge := "erx-login-challenge-" + uuid.NewString()
+	challenge := h.edsChallenge(t)
 	cms, err := pki.CreateTestEnvelope(testNCASecret, "840315301294", "DOC-CERT-01", []byte(challenge))
 	if err != nil {
 		t.Fatalf("CreateTestEnvelope: %v", err)
@@ -241,10 +282,34 @@ func TestAuthEDSLoginAndOTPFlow(t *testing.T) {
 		t.Fatalf("expected DoctorUserID, got %s", edsPair.User.ID)
 	}
 
-	// 2. Tampered CMS -> 422.
+	// 2. Replaying the same challenge and signature -> 401.
+	respReplay := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds", "", auth.LoginEDSRequest{
+		IIN:          "840315301294",
+		Challenge:    challenge,
+		CMSSignature: cms,
+	})
+	respReplay.Body.Close()
+	if respReplay.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for replayed EDS challenge, got %d", respReplay.StatusCode)
+	}
+
+	// 2a. Challenge not issued by the server -> 401.
+	foreign := "erx-login-challenge-" + uuid.NewString()
+	foreignCMS, _ := pki.CreateTestEnvelope(testNCASecret, "840315301294", "DOC-CERT-01", []byte(foreign))
+	respForeign := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds", "", auth.LoginEDSRequest{
+		IIN:          "840315301294",
+		Challenge:    foreign,
+		CMSSignature: foreignCMS,
+	})
+	respForeign.Body.Close()
+	if respForeign.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for client-made EDS challenge, got %d", respForeign.StatusCode)
+	}
+
+	// 2b. Signature over a different challenge -> 422.
 	respBadCMS := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds", "", auth.LoginEDSRequest{
 		IIN:          "840315301294",
-		Challenge:    challenge + "-tampered",
+		Challenge:    h.edsChallenge(t),
 		CMSSignature: cms,
 	})
 	respBadCMS.Body.Close()
@@ -252,7 +317,22 @@ func TestAuthEDSLoginAndOTPFlow(t *testing.T) {
 		t.Fatalf("expected 422 for tampered EDS signature, got %d", respBadCMS.StatusCode)
 	}
 
+	// 2c. Expired challenge -> 401.
+	stale := h.edsChallenge(t)
+	staleCMS, _ := pki.CreateTestEnvelope(testNCASecret, "840315301294", "DOC-CERT-01", []byte(stale))
+	h.advanceClock(3 * time.Minute)
+	respStale := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds", "", auth.LoginEDSRequest{
+		IIN:          "840315301294",
+		Challenge:    stale,
+		CMSSignature: staleCMS,
+	})
+	respStale.Body.Close()
+	if respStale.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for expired EDS challenge, got %d", respStale.StatusCode)
+	}
+
 	// 3. Patient IIN trying EDS login -> 403.
+	challenge = h.edsChallenge(t)
 	patientCMS, err := pki.CreateTestEnvelope(testNCASecret, "981105303419", "PAT-CERT-01", []byte(challenge))
 	if err != nil {
 		t.Fatalf("CreateTestEnvelope patient: %v", err)
@@ -309,7 +389,17 @@ func TestAuthEDSLoginAndOTPFlow(t *testing.T) {
 		}
 	}
 
-	// 6. Request a fresh OTP and verify successfully -> 200.
+	// 6. Requesting a new OTP does not reset the lockout while the old code is alive.
+	respLocked := h.doJSON(t, http.MethodPost, "/api/v1/auth/otp/request", "", auth.OTPRequestInput{
+		Phone: "+77010000004",
+	})
+	respLocked.Body.Close()
+	if respLocked.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on OTP request during lockout, got %d", respLocked.StatusCode)
+	}
+
+	// 7. After the locked code expires a fresh OTP can be requested and verified.
+	h.advanceClock(6 * time.Minute)
 	respOTPReq2 := h.doJSON(t, http.MethodPost, "/api/v1/auth/otp/request", "", auth.OTPRequestInput{
 		Phone: "+77010000004",
 	})
@@ -317,6 +407,14 @@ func TestAuthEDSLoginAndOTPFlow(t *testing.T) {
 		t.Fatalf("expected 200 on second OTP request, got %d", respOTPReq2.StatusCode)
 	}
 	otpResp2 := decodeBody[auth.OTPRequestResponse](t, respOTPReq2)
+
+	respTooSoon := h.doJSON(t, http.MethodPost, "/api/v1/auth/otp/request", "", auth.OTPRequestInput{
+		Phone: "+77010000004",
+	})
+	respTooSoon.Body.Close()
+	if respTooSoon.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on OTP resend within cooldown, got %d", respTooSoon.StatusCode)
+	}
 
 	respVerify := h.doJSON(t, http.MethodPost, "/api/v1/auth/otp/verify", "", auth.OTPVerifyRequest{
 		Phone: "+77010000004",
@@ -460,13 +558,14 @@ func TestAuthValidationEdgeCases(t *testing.T) {
 		t.Fatalf("expected 400 for empty EDS challenge, got %d", respNoChallenge.StatusCode)
 	}
 
-	pharmCMS, err := pki.CreateTestEnvelope(testNCASecret, "920721402851", "PHARM-CERT-01", []byte("pharm-challenge"))
+	pharmChallenge := h.edsChallenge(t)
+	pharmCMS, err := pki.CreateTestEnvelope(testNCASecret, "920721402851", "PHARM-CERT-01", []byte(pharmChallenge))
 	if err != nil {
 		t.Fatalf("CreateTestEnvelope pharm: %v", err)
 	}
 	respPharmEDS := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds", "", auth.LoginEDSRequest{
 		IIN:          "920721402851",
-		Challenge:    "pharm-challenge",
+		Challenge:    pharmChallenge,
 		CMSSignature: pharmCMS,
 	})
 	if respPharmEDS.StatusCode != http.StatusOK {
@@ -485,10 +584,11 @@ func TestAuthValidationEdgeCases(t *testing.T) {
 	if _, err := h.pool.Exec(ctx, `UPDATE doctor_profiles SET is_verified = false WHERE user_id = $1`, seed.DoctorUserID); err != nil {
 		t.Fatalf("unverify doctor: %v", err)
 	}
-	docCMS, _ := pki.CreateTestEnvelope(testNCASecret, "840315301294", "DOC-CERT-01", []byte("doc-challenge"))
+	docChallenge := h.edsChallenge(t)
+	docCMS, _ := pki.CreateTestEnvelope(testNCASecret, "840315301294", "DOC-CERT-01", []byte(docChallenge))
 	respUnverified := h.doJSON(t, http.MethodPost, "/api/v1/auth/login/eds", "", auth.LoginEDSRequest{
 		IIN:          "840315301294",
-		Challenge:    "doc-challenge",
+		Challenge:    docChallenge,
 		CMSSignature: docCMS,
 	})
 	respUnverified.Body.Close()
@@ -511,5 +611,31 @@ func TestAuthValidationEdgeCases(t *testing.T) {
 	respOTPMissing.Body.Close()
 	if respOTPMissing.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on missing OTP challenge, got %d", respOTPMissing.StatusCode)
+	}
+}
+
+func TestVerifyOTPRejectsAccountWithoutRoles(t *testing.T) {
+	h := newAuthTestHarness(t)
+	ctx := context.Background()
+
+	respReq := h.doJSON(t, http.MethodPost, "/api/v1/auth/otp/request", "", auth.OTPRequestInput{
+		Phone: "+77010000004",
+	})
+	if respReq.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on OTP request, got %d", respReq.StatusCode)
+	}
+	otp := decodeBody[auth.OTPRequestResponse](t, respReq)
+
+	if _, err := h.pool.Exec(ctx, `DELETE FROM user_roles WHERE user_id = $1`, seed.PatientUserID); err != nil {
+		t.Fatalf("delete roles: %v", err)
+	}
+
+	respVerify := h.doJSON(t, http.MethodPost, "/api/v1/auth/otp/verify", "", auth.OTPVerifyRequest{
+		Phone: "+77010000004",
+		Code:  otp.DebugCode,
+	})
+	respVerify.Body.Close()
+	if respVerify.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for account without roles, got %d", respVerify.StatusCode)
 	}
 }

@@ -280,7 +280,7 @@ func RequireRoles(auditLogger *audit.PGLogger, roles ...string) func(http.Handle
 						"actor_roles":    actor.EffectiveRoles(),
 						"required_roles": roles,
 					},
-					IPAddress: extractClientIP(r),
+					IPAddress: ClientIP(r),
 					UserAgent: r.UserAgent(),
 				})
 			}

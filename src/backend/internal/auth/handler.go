@@ -33,6 +33,7 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 // RegisterPublicRoutes mounts unauthenticated auth endpoints under /api/v1.
 func (h *Handler) RegisterPublicRoutes(r chi.Router) {
 	r.Post("/auth/login", h.Login)
+	r.Post("/auth/login/eds/challenge", h.EDSChallenge)
 	r.Post("/auth/login/eds", h.LoginEDS)
 	r.Post("/auth/otp/request", h.RequestOTP)
 	r.Post("/auth/otp/verify", h.VerifyOTP)
@@ -53,7 +54,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.LoginPassword(r.Context(), req, extractClientIP(r), r.UserAgent())
+	resp, err := h.service.LoginPassword(r.Context(), req, ClientIP(r), r.UserAgent())
 	if err != nil {
 		h.writeServiceError(w, "login", err)
 		return
@@ -69,9 +70,19 @@ func (h *Handler) LoginEDS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.LoginEDS(r.Context(), req, extractClientIP(r), r.UserAgent())
+	resp, err := h.service.LoginEDS(r.Context(), req, ClientIP(r), r.UserAgent())
 	if err != nil {
 		h.writeServiceError(w, "login_eds", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// EDSChallenge handles POST /api/v1/auth/login/eds/challenge.
+func (h *Handler) EDSChallenge(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.service.IssueEDSChallenge()
+	if err != nil {
+		h.writeServiceError(w, "eds_challenge", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -101,7 +112,7 @@ func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.VerifyOTP(r.Context(), req, extractClientIP(r), r.UserAgent())
+	resp, err := h.service.VerifyOTP(r.Context(), req, ClientIP(r), r.UserAgent())
 	if err != nil {
 		h.writeServiceError(w, "otp_verify", err)
 		return
@@ -117,7 +128,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.Refresh(r.Context(), req, extractClientIP(r), r.UserAgent())
+	resp, err := h.service.Refresh(r.Context(), req, ClientIP(r), r.UserAgent())
 	if err != nil {
 		h.writeServiceError(w, "refresh", err)
 		return
@@ -139,7 +150,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.Logout(r.Context(), req, actor, extractClientIP(r), r.UserAgent()); err != nil {
+	if err := h.service.Logout(r.Context(), req, actor, ClientIP(r), r.UserAgent()); err != nil {
 		h.writeServiceError(w, "logout", err)
 		return
 	}
@@ -171,7 +182,8 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, op string, err error)
 	case errors.Is(err, ErrInvalidCredentials),
 		errors.Is(err, ErrRefreshTokenInvalid),
 		errors.Is(err, ErrOTPInvalid),
-		errors.Is(err, ErrOTPNotFoundOrExpired):
+		errors.Is(err, ErrOTPNotFoundOrExpired),
+		errors.Is(err, ErrChallengeNotIssued):
 		writeAuthError(w, http.StatusUnauthorized, "UNAUTHORIZED", err.Error())
 	case errors.Is(err, ErrAccountInactive),
 		errors.Is(err, ErrAccountNotVerified),
@@ -184,6 +196,10 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, op string, err error)
 		writeAuthError(w, http.StatusUnprocessableEntity, "PKI_VERIFICATION_FAILED", err.Error())
 	case errors.Is(err, ErrOTPTooManyAttempts):
 		writeAuthError(w, http.StatusTooManyRequests, "OTP_TOO_MANY_ATTEMPTS", err.Error())
+	case errors.Is(err, ErrOTPResendTooSoon):
+		writeAuthError(w, http.StatusTooManyRequests, "OTP_RESEND_TOO_SOON", err.Error())
+	case errors.Is(err, ErrTooManyChallenges):
+		writeAuthError(w, http.StatusTooManyRequests, "TOO_MANY_CHALLENGES", err.Error())
 	case errors.Is(err, pki.ErrVerifierUnavailable):
 		writeAuthError(w, http.StatusServiceUnavailable, "VERIFIER_UNAVAILABLE", err.Error())
 	default:
@@ -213,7 +229,8 @@ func decodeJSONBody(r *http.Request, dst any) error {
 	return nil
 }
 
-func extractClientIP(r *http.Request) string {
+// ClientIP returns the caller's IP address from RemoteAddr without the port.
+func ClientIP(r *http.Request) string {
 	raw := strings.TrimSpace(r.RemoteAddr)
 	if raw == "" {
 		return ""

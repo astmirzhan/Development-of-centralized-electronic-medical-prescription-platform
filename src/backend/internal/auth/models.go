@@ -19,6 +19,9 @@ var (
 	ErrOTPInvalid           = errors.New("invalid OTP code")
 	ErrOTPTooManyAttempts   = errors.New("too many invalid OTP attempts; request a new code later")
 	ErrChallengeInvalid     = errors.New("EDS login challenge must not be empty")
+	ErrChallengeNotIssued   = errors.New("EDS login challenge is unknown, expired, or already used")
+	ErrTooManyChallenges    = errors.New("too many pending EDS login challenges; try again later")
+	ErrOTPResendTooSoon     = errors.New("OTP was requested recently; wait before requesting a new code")
 	ErrForbiddenRole        = errors.New("user role is not authorized for this authentication method")
 )
 
@@ -63,6 +66,13 @@ type LoginEDSRequest struct {
 	Challenge    string `json:"challenge"`
 	CMSSignature string `json:"cms_signature"`
 	DeviceInfo   string `json:"device_info,omitempty"`
+}
+
+// EDSChallengeResponse carries a server-issued nonce for EDS login.
+type EDSChallengeResponse struct {
+	Challenge        string    `json:"challenge"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	ExpiresInSeconds int       `json:"expires_in_seconds"`
 }
 
 // OTPRequestInput initiates patient phone OTP delivery.

@@ -19,7 +19,7 @@ type Repository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*UserAccount, error)
 	SaveRefreshToken(ctx context.Context, userID uuid.UUID, tokenHash, deviceInfo, ipAddress string, expiresAt time.Time) error
 	RotateRefreshToken(ctx context.Context, oldHash, newHash, deviceInfo, ipAddress string, newExpiresAt time.Time) (uuid.UUID, error)
-	RevokeRefreshToken(ctx context.Context, tokenHash string) error
+	RevokeRefreshToken(ctx context.Context, tokenHash string, userID uuid.UUID) error
 	InsertSMSNotification(ctx context.Context, userID uuid.UUID, recipient, message, status string) error
 }
 
@@ -194,13 +194,13 @@ func (r *PGRepository) RotateRefreshToken(ctx context.Context, oldHash, newHash,
 	return userID, nil
 }
 
-// RevokeRefreshToken marks a refresh token revoked if active.
-func (r *PGRepository) RevokeRefreshToken(ctx context.Context, tokenHash string) error {
+// RevokeRefreshToken marks the user's refresh token revoked if it is still active.
+func (r *PGRepository) RevokeRefreshToken(ctx context.Context, tokenHash string, userID uuid.UUID) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE refresh_tokens
 		SET revoked_at = NOW()
-		WHERE token_hash = $1 AND revoked_at IS NULL
-	`, tokenHash)
+		WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL
+	`, tokenHash, userID)
 	if err != nil {
 		return fmt.Errorf("revoke refresh token: %w", err)
 	}
