@@ -343,6 +343,100 @@ components:
         dispensed_at:
           type: string
           format: date-time
+    CDSCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [patient_id, diagnosis_id, medicine_form_ids]
+      properties:
+        patient_id: { type: string, format: uuid }
+        diagnosis_id: { type: integer, description: icd10_codes.id }
+        medicine_form_ids:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        justification: { type: string, description: Required when a moderate warning is present }
+    CDSWarning:
+      type: object
+      properties:
+        category: { type: string }
+        severity: { type: string, enum: [minor, moderate, critical] }
+        code: { type: string }
+        message: { type: string }
+        medicine_ids:
+          type: array
+          items: { type: string, format: uuid }
+        blocks_issuance: { type: boolean }
+        requires_note: { type: boolean }
+    CDSCheckResult:
+      type: object
+      properties:
+        allowed: { type: boolean }
+        requires_justification: { type: boolean }
+        warnings:
+          type: array
+          items: { $ref: '#/components/schemas/CDSWarning' }
+        checked_at: { type: string, format: date-time }
+        duration_ms: { type: integer }
+    CreatePrescriptionItem:
+      type: object
+      required: [medicine_form_id, dosage_value, dosage_unit, frequency, duration_days, quantity_prescribed]
+      properties:
+        medicine_form_id: { type: string, format: uuid }
+        dosage_value: { type: number }
+        dosage_unit: { type: string }
+        frequency: { type: string }
+        duration_days: { type: integer, minimum: 1 }
+        quantity_prescribed: { type: integer, minimum: 1 }
+        instruction_text: { type: string }
+    MedicationBrandInput:
+      type: object
+      required: [trade_name]
+      properties:
+        trade_name: { type: string }
+        manufacturer: { type: string }
+        country: { type: string }
+        reg_number: { type: string }
+    MedicationFormInput:
+      type: object
+      required: [form_type, dosage_value, dosage_unit]
+      properties:
+        form_type: { type: string }
+        dosage_value: { type: number }
+        dosage_unit: { type: string }
+        package_quantity: { type: integer }
+        brands:
+          type: array
+          items: { $ref: '#/components/schemas/MedicationBrandInput' }
+    CreateMedicationRequest:
+      type: object
+      required: [inn_name_ru, inn_name_kz, inn_name_en]
+      properties:
+        inn_name_ru: { type: string }
+        inn_name_kz: { type: string }
+        inn_name_en: { type: string }
+        atc_code: { type: string }
+        is_prescription_required: { type: boolean, default: true }
+        is_antibiotic: { type: boolean }
+        is_narcotic: { type: boolean }
+        forms:
+          type: array
+          items: { $ref: '#/components/schemas/MedicationFormInput' }
+    UpdateMedicationRequest:
+      type: object
+      properties:
+        inn_name_ru: { type: string }
+        inn_name_kz: { type: string }
+        inn_name_en: { type: string }
+        atc_code: { type: string }
+        is_prescription_required: { type: boolean }
+        is_antibiotic: { type: boolean }
+        is_narcotic: { type: boolean }
+        add_forms:
+          type: array
+          items: { $ref: '#/components/schemas/MedicationFormInput' }
+    PrescriptionStatus:
+      type: string
+      enum: [draft, active, partially_dispensed, fully_dispensed, expired, cancelled]
 paths:
   /health:
     get:
@@ -392,6 +486,22 @@ paths:
         '400': { description: Invalid IIN or JSON }
         '401': { description: Invalid credentials }
         '403': { description: Inactive or unverified account }
+  /api/v1/auth/login/eds/challenge:
+    post:
+      tags: [Auth]
+      summary: Issue a single-use EDS login challenge (valid for 2 minutes)
+      responses:
+        '200':
+          description: Challenge to sign with NCALayer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  challenge: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  expires_in_seconds: { type: integer }
+        '429': { description: Too many pending challenges }
   /api/v1/auth/login/eds:
     post:
       tags: [Auth]
@@ -405,7 +515,7 @@ paths:
               required: [iin, challenge, cms_signature]
               properties:
                 iin: { type: string }
-                challenge: { type: string }
+                challenge: { type: string, description: Value from POST /api/v1/auth/login/eds/challenge; single use }
                 cms_signature: { type: string }
                 device_info: { type: string }
       responses:
@@ -415,6 +525,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenPairResponse'
+        '400': { description: Empty challenge or invalid IIN }
+        '401': { description: Challenge unknown, expired, or already used }
         '403': { description: Non-clinician or unverified profile }
         '422': { description: EDS cryptographic or OCSP failure }
   /api/v1/auth/otp/request:
@@ -433,6 +545,7 @@ paths:
       responses:
         '200': { description: OTP generated and SMS notification queued }
         '403': { description: Account inactive or non-patient role }
+        '429': { description: Resend within 60 seconds or the current code is locked after 5 failed attempts }
   /api/v1/auth/otp/verify:
     post:
       tags: [Auth]
@@ -456,6 +569,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenPairResponse'
         '401': { description: Invalid or expired OTP }
+        '403': { description: Account inactive or without roles }
         '429': { description: Too many invalid attempts }
   /api/v1/auth/refresh:
     post:
@@ -580,22 +694,16 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [patient_id, items]
-              properties:
-                patient_id: { type: string, format: uuid }
-                diagnosis_code: { type: string }
-                override_warnings: { type: boolean }
-                override_reason: { type: string }
-                items:
-                  type: array
-                  items:
-                    type: object
-                    required: [medicine_form_id]
-                    properties:
-                      medicine_form_id: { type: string, format: uuid }
+              $ref: '#/components/schemas/CDSCheckRequest'
       responses:
-        '200': { description: Clinical check verdict (allow, warn, block) }
+        '200':
+          description: Clinical check verdict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CDSCheckResult'
+        '400': { description: Malformed body, unknown field, or missing patient/diagnosis/forms }
+        '403': { description: Caller is not a verified doctor or admin }
   /api/v1/prescriptions:
     post:
       tags: [Prescriptions]
@@ -616,8 +724,8 @@ paths:
                 notes: { type: string }
                 items:
                   type: array
-                  items:
-                    type: object
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/CreatePrescriptionItem' }
       responses:
         '201':
           description: Created draft prescription
@@ -632,7 +740,7 @@ paths:
       parameters:
         - in: query
           name: status
-          schema: { type: string }
+          schema: { $ref: '#/components/schemas/PrescriptionStatus' }
         - in: query
           name: patient_iin
           schema: { type: string }
@@ -641,12 +749,13 @@ paths:
           schema: { type: string, format: uuid }
         - in: query
           name: limit
-          schema: { type: integer, default: 20 }
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
         - in: query
           name: offset
-          schema: { type: integer, default: 0 }
+          schema: { type: integer, default: 0, minimum: 0 }
       responses:
         '200': { description: Paginated prescription list }
+        '400': { description: Invalid status, limit, or offset }
   /api/v1/me/prescriptions:
     get:
       tags: [Prescriptions]
@@ -655,15 +764,16 @@ paths:
       parameters:
         - in: query
           name: status
-          schema: { type: string }
+          schema: { $ref: '#/components/schemas/PrescriptionStatus' }
         - in: query
           name: limit
-          schema: { type: integer, default: 20 }
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
         - in: query
           name: offset
-          schema: { type: integer, default: 0 }
+          schema: { type: integer, default: 0, minimum: 0 }
       responses:
         '200': { description: Patient's prescriptions }
+        '400': { description: Invalid status, limit, or offset }
   /api/v1/prescriptions/{id}:
     get:
       tags: [Prescriptions]
@@ -770,6 +880,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QRPreviewResponse'
+        '403': { description: Caller is not a verified pharmacist }
         '404': { description: Unknown QR token }
         '409': { description: Already consumed with prior_dispense metadata }
         '410': { description: Expired QR token }
@@ -778,6 +889,7 @@ paths:
       tags: [Pharmacy]
       security: [{ bearerAuth: [] }]
       summary: Verify QR token via URL parameter without exposing diagnosis/allergies (pharmacist)
+      description: Prefer POST /api/v1/pharmacy/qr/preview so the token does not appear in URLs. The token is redacted from API request logs.
       parameters:
         - in: path
           name: token
@@ -790,6 +902,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QRPreviewResponse'
+        '403': { description: Caller is not a verified pharmacist }
         '404': { description: Unknown QR token }
         '409': { description: Already consumed with prior_dispense metadata }
         '410': { description: Expired QR token }
@@ -872,9 +985,11 @@ paths:
           schema: { type: string }
         - in: query
           name: from
+          description: RFC3339 timestamp or YYYY-MM-DD
           schema: { type: string }
         - in: query
           name: to
+          description: RFC3339 timestamp or YYYY-MM-DD; a date-only value includes the whole day
           schema: { type: string }
         - in: query
           name: limit
@@ -930,12 +1045,37 @@ paths:
                 first_name: { type: string }
                 last_name: { type: string }
                 middle_name: { type: string }
+                is_active: { type: boolean, default: true }
                 roles:
                   type: array
-                  items: { type: string }
+                  items: { type: string, enum: [doctor, pharmacist, patient, admin] }
+                doctor_profile:
+                  type: object
+                  description: Required when roles include doctor
+                  required: [license_number, specialization]
+                  properties:
+                    license_number: { type: string }
+                    specialization: { type: string }
+                pharmacist_profile:
+                  type: object
+                  description: Required when roles include pharmacist
+                  required: [pharmacy_id, specialist_cert_number]
+                  properties:
+                    pharmacy_id: { type: string, format: uuid }
+                    specialist_cert_number: { type: string }
+                patient_profile:
+                  type: object
+                  description: Required when roles include patient
+                  required: [date_of_birth, gender]
+                  properties:
+                    date_of_birth: { type: string, format: date }
+                    gender: { type: string }
+                    blood_group: { type: string }
+                    emergency_contact: { type: string }
       responses:
-        '201': { description: Created user account }
-        '409': { description: Duplicate IIN, phone, or email }
+        '201': { description: Created user account with role profiles }
+        '400': { description: Invalid input or missing role profile }
+        '409': { description: Duplicate IIN, phone, email, or license number }
   /api/v1/admin/users/{id}/status:
     patch:
       tags: [Admin]
@@ -957,6 +1097,7 @@ paths:
                 is_active: { type: boolean }
       responses:
         '200': { description: Updated user account }
+        '400': { description: is_active is missing }
   /api/v1/admin/users/{id}/roles:
     patch:
       tags: [Admin]
@@ -986,6 +1127,12 @@ paths:
       tags: [Admin]
       security: [{ bearerAuth: [] }]
       summary: Create an INN medication with optional dosage forms and trade brands (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMedicationRequest'
       responses:
         '201':
           description: Created medication
@@ -1003,6 +1150,12 @@ paths:
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMedicationRequest'
       responses:
         '200':
           description: Updated medication
