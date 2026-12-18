@@ -67,6 +67,7 @@ func (h *Handler) Issue(w http.ResponseWriter, r *http.Request) {
 						"path":   r.URL.Path,
 						"reason": "cross_patient_qr_access",
 					},
+					IPAddress: auth.ClientIP(r),
 					UserAgent: r.UserAgent(),
 				})
 			}
