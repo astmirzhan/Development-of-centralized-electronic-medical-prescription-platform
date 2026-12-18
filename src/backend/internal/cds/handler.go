@@ -60,11 +60,11 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authenticated actor context is required")
 		return
 	}
-	if actor.Role != auth.RoleDoctor && actor.Role != auth.RoleAdmin {
+	if !actor.HasRole(auth.RoleDoctor) && !actor.HasRole(auth.RoleAdmin) {
 		httpserver.Error(w, http.StatusForbidden, "FORBIDDEN", "doctor or admin role is required for CDS checks")
 		return
 	}
-	if actor.Role == auth.RoleDoctor && h.doctorVerifier != nil {
+	if actor.HasRole(auth.RoleDoctor) && !actor.HasRole(auth.RoleAdmin) && h.doctorVerifier != nil {
 		verified, err := h.doctorVerifier.IsVerifiedDoctor(r.Context(), actor.UserID)
 		if err != nil {
 			h.logger.Error("doctor verification check failed", "actor_id", actor.UserID, "error", err)
