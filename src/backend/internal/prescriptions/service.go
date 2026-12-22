@@ -73,7 +73,7 @@ func (s *Service) GetCanonical(ctx context.Context, prescriptionID uuid.UUID, ac
 	if err != nil {
 		return nil, err
 	}
-	if actor.Role != auth.RoleAdmin && details.DoctorID != actor.UserID {
+	if !actor.HasRole(auth.RoleAdmin) && details.DoctorID != actor.UserID {
 		return nil, ErrForbiddenActor
 	}
 

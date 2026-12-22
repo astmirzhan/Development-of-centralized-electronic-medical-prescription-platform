@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -107,7 +108,7 @@ func slogMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 			logger.Info("http_request",
 				"request_id", middleware.GetReqID(r.Context()),
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", redactPath(r.URL.Path),
 				"status", ww.Status(),
 				"bytes", ww.BytesWritten(),
 				"duration_ms", time.Since(start).Milliseconds(),
@@ -151,4 +152,13 @@ func corsMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+const qrVerifyPathPrefix = "/api/v1/prescriptions/verify/"
+
+func redactPath(path string) string {
+	if strings.HasPrefix(path, qrVerifyPathPrefix) && len(path) > len(qrVerifyPathPrefix) {
+		return qrVerifyPathPrefix + "[redacted]"
+	}
+	return path
 }
