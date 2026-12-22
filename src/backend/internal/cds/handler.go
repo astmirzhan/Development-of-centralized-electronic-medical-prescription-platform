@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
 )
@@ -21,6 +22,7 @@ type DoctorVerifier interface {
 type Handler struct {
 	engine         Engine
 	doctorVerifier DoctorVerifier
+	auditLogger    *audit.PGLogger
 	logger         *slog.Logger
 }
 
@@ -41,9 +43,14 @@ func NewHandlerWithVerifier(engine Engine, doctorVerifier DoctorVerifier, logger
 	}
 }
 
+// SetAuditLogger attaches an audit logger for RBAC 403 logging.
+func (h *Handler) SetAuditLogger(l *audit.PGLogger) {
+	h.auditLogger = l
+}
+
 // RegisterRoutes mounts CDS endpoints under /api/v1.
 func (h *Handler) RegisterRoutes(r chi.Router) {
-	r.With(auth.RequireRole(auth.RoleDoctor, auth.RoleAdmin)).Post("/cds/check", h.Check)
+	r.With(auth.RequireRoles(h.auditLogger, auth.RoleDoctor, auth.RoleAdmin)).Post("/cds/check", h.Check)
 }
 
 // Check handles POST /api/v1/cds/check.
