@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* Colours from docs/08. The danger pair is taken from prototype 06. */
+@theme {
+  --color-sage: #537765;
+  --color-sage-deep: #405f4d;
+  --color-mint: #e5ede5;
+  --color-ivory: #f7f7f2;
+  --color-charcoal: #26332c;
+  --color-muted: #858d86;
+  --color-line: #e5e8e2;
+  --color-danger: #9c4e46;
+  --color-danger-soft: #f8eceb;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
+}
+
+@layer base {
+  body {
+    background: var(--color-ivory);
+    color: var(--color-charcoal);
+    accent-color: var(--color-sage);
+  }
+
+  ::selection {
+    background: var(--color-sage);
+    color: white;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-sage);
+    outline-offset: 2px;
+  }
+
+  a,
+  button {
+    touch-action: manipulation;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
