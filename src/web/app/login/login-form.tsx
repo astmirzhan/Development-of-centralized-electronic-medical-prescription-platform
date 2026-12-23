@@ -1,23 +1,10 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, Fingerprint, KeyRound } from "lucide-react";
-import { type ChangeEvent, useActionState, useEffect, useRef, useState } from "react";
+import { ArrowRight, Eye, EyeOff, KeyRound } from "lucide-react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
+import { FieldError, IinField, inputClass, inputIconClass } from "@/components/fields";
 import { login } from "./actions";
-
-const IIN_LENGTH = 12;
-
-function onlyDigits(value: string) {
-  return value.replace(/\D/g, "").slice(0, IIN_LENGTH);
-}
-
-function formatIin(digits: string) {
-  return digits.length > 6 ? `${digits.slice(0, 6)} ${digits.slice(6)}` : digits;
-}
-
-const inputClass =
-  "h-12 w-full rounded-xl border border-line bg-white pl-11 focus-visible:not-aria-invalid:border-sage placeholder:text-muted focus-visible:outline-1 focus-visible:outline-offset-0 aria-invalid:border-danger aria-invalid:outline-danger";
-const iconClass = "pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted";
 
 export function LoginForm({ notice }: { notice?: string }) {
   const [state, submit, pending] = useActionState(login, {});
@@ -30,16 +17,6 @@ export function LoginForm({ notice }: { notice?: string }) {
     if (state.iinError) iinRef.current?.focus();
     else if (state.passwordError || state.formError) passwordRef.current?.focus();
   }, [state]);
-
-  function changeIin(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.target;
-    const digitsBeforeCaret = onlyDigits(input.value.slice(0, input.selectionStart ?? undefined));
-    setIin(onlyDigits(input.value));
-
-    // The added space moves the caret to the end, so put it back after the render.
-    const caret = formatIin(digitsBeforeCaret).length;
-    requestAnimationFrame(() => input.setSelectionRange(caret, caret));
-  }
 
   const message = pending ? undefined : (state.formError ?? notice);
 
@@ -54,37 +31,20 @@ export function LoginForm({ notice }: { notice?: string }) {
       <p className="mt-1 text-sm text-muted">Enter your 12-digit IIN and password</p>
 
       <form action={submit} noValidate className="mt-6">
-        <div className="flex items-baseline justify-between">
-          <label htmlFor="iin" className="text-sm font-semibold">
-            National ID (IIN)
-          </label>
-          <span id="iin-count" className="text-xs tabular-nums text-muted">
-            {iin.length}/{IIN_LENGTH} digits
-          </span>
-        </div>
-        <div className="relative mt-2">
-          <Fingerprint aria-hidden className={iconClass} />
-          <input
-            ref={iinRef}
-            id="iin"
-            name="iin"
-            value={formatIin(iin)}
-            onChange={changeIin}
-            inputMode="numeric"
-            autoComplete="username"
-            spellCheck={false}
-            aria-invalid={Boolean(state.iinError)}
-            aria-describedby="iin-count iin-error"
-            className={`${inputClass} pr-4 font-mono`}
-          />
-        </div>
-        <FieldError id="iin-error" message={state.iinError} />
+        <IinField
+          ref={iinRef}
+          label="National ID (IIN)"
+          value={iin}
+          onChange={setIin}
+          error={state.iinError}
+          autoComplete="username"
+        />
 
         <label htmlFor="password" className="mt-5 block text-sm font-semibold">
           Password
         </label>
         <div className="relative mt-2">
-          <KeyRound aria-hidden className={iconClass} />
+          <KeyRound aria-hidden className={inputIconClass} />
           <input
             ref={passwordRef}
             id="password"
@@ -127,13 +87,5 @@ export function LoginForm({ notice }: { notice?: string }) {
         </button>
       </form>
     </section>
-  );
-}
-
-function FieldError({ id, message }: { id: string; message?: string }) {
-  return (
-    <p id={id} className="mt-1.5 text-sm text-danger empty:hidden">
-      {message}
-    </p>
   );
 }
