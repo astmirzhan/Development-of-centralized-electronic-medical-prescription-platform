@@ -1,0 +1,69 @@
+import { TriangleAlert } from "lucide-react";
+import type { Allergy, PatientProfile } from "@/lib/api/types";
+import { formatCalendarDate } from "@/lib/format";
+import { formatIin } from "@/lib/iin";
+
+const GENDERS: Record<string, string> = { male: "Male", female: "Female" };
+
+export function PatientCard({ patient }: { patient: PatientProfile }) {
+  const fullName = [patient.last_name, patient.first_name, patient.middle_name]
+    .filter(Boolean)
+    .join(" ");
+  const details = [
+    {
+      label: "Date of birth",
+      value: `${formatCalendarDate(patient.date_of_birth)} (age ${patient.age_years})`,
+    },
+    { label: "Sex", value: GENDERS[patient.gender] ?? patient.gender },
+    { label: "Blood group", value: patient.blood_group },
+    { label: "Phone", value: patient.phone },
+    { label: "Emergency contact", value: patient.emergency_contact },
+  ];
+
+  return (
+    <section className="rounded-2xl border border-line bg-white p-6">
+      <h2 translate="no" className="text-xl font-bold tracking-tight wrap-break-word">
+        {fullName}
+      </h2>
+      <p className="mt-0.5 font-mono text-sm">IIN {formatIin(patient.iin)}</p>
+      {!patient.is_active && (
+        <p className="mt-2 text-sm text-danger">This patient&apos;s account is blocked.</p>
+      )}
+
+      <Allergies allergies={patient.allergies} />
+
+      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-5">
+        {details.map(({ label, value }) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="mt-0.5 text-sm font-semibold wrap-break-word">
+              {value || "Not recorded"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Allergies({ allergies }: { allergies: Allergy[] }) {
+  if (allergies.length === 0) {
+    return <p className="mt-4 rounded-xl bg-ivory px-4 py-3 text-sm">No allergies recorded.</p>;
+  }
+  return (
+    <div className="mt-4 rounded-xl border border-danger/20 bg-danger-soft px-4 py-3">
+      <h3 className="flex items-center gap-2 text-sm font-bold text-danger">
+        <TriangleAlert aria-hidden className="size-4" />
+        Allergies
+      </h3>
+      <ul className="mt-1.5 space-y-1 text-sm">
+        {allergies.map((allergy) => (
+          <li key={allergy.id}>
+            <span className="font-semibold">{allergy.inn_name_en}</span>
+            {allergy.reaction_description && `: ${allergy.reaction_description}`}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

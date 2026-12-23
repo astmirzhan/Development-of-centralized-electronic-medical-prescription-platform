@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Colours from docs/08. The danger pair is taken from prototype 06. */
+/* Colours from docs/08. Status colours are taken from prototypes 02 and 06. */
 @theme {
   --color-sage: #537765;
   --color-sage-deep: #405f4d;
@@ -11,6 +11,10 @@
   --color-line: #e5e8e2;
   --color-danger: #9c4e46;
   --color-danger-soft: #f8eceb;
+  --color-warning: #8a6420;
+  --color-warning-soft: #fbf4e6;
+  --color-info: #4e697b;
+  --color-info-soft: #e9f0f4;
 }
 
 @theme inline {

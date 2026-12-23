@@ -1,4 +1,5 @@
-// Written by hand from src/backend/api/openapi.yaml. Update both together.
+// Written by hand from src/backend/api/openapi.yaml. Where the contract has no
+// response schema (patients), the shapes come from the Go models.
 
 export type Role = "doctor" | "pharmacist" | "patient" | "admin";
 
@@ -29,4 +30,77 @@ export type TokenPair = {
   token_type: string;
   expires_in: number;
   user: UserProfile;
+};
+
+export type Allergy = {
+  id: string;
+  medicine_id: string;
+  inn_name_ru: string;
+  inn_name_en: string;
+  reaction_description?: string;
+};
+
+export type PatientProfile = {
+  id: string;
+  iin: string;
+  phone: string;
+  first_name: string;
+  last_name: string;
+  middle_name?: string;
+  is_active: boolean;
+  date_of_birth: string;
+  age_years: number;
+  gender: string;
+  blood_group?: string;
+  emergency_contact?: string;
+  allergies: Allergy[];
+};
+
+export type PrescriptionStatus =
+  | "draft"
+  | "active"
+  | "partially_dispensed"
+  | "fully_dispensed"
+  | "expired"
+  | "cancelled";
+
+export type PrescriptionItem = {
+  id: string;
+  medicine_form_id: string;
+  inn_name_ru: string;
+  inn_name_en: string;
+  form_type: string;
+  dosage_value: number;
+  dosage_unit: string;
+  frequency: string;
+  duration_days: number;
+  quantity_prescribed: number;
+  quantity_dispensed: number;
+  status: "pending" | "partially_dispensed" | "dispensed" | "cancelled";
+  instruction_text?: string;
+};
+
+export type HistoryPrescription = {
+  id: string;
+  prescription_number: string;
+  status: PrescriptionStatus;
+  icd10_code: string;
+  icd10_name_ru: string;
+  doctor_id: string;
+  doctor_name: string;
+  clinic_id: string;
+  clinic_name: string;
+  valid_until: string;
+  notes?: string;
+  created_at: string;
+  items: PrescriptionItem[];
+};
+
+export type PatientHistory = {
+  patient_iin: string;
+  patient_id: string;
+  total: number;
+  limit: number;
+  offset: number;
+  prescriptions: HistoryPrescription[];
 };

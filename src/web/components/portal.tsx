@@ -6,10 +6,11 @@ type PortalProps = {
   user: UserProfile;
   role: Role;
   title: string;
+  actions?: React.ReactNode;
   children: React.ReactNode;
 };
 
-export function Portal({ user, role, title, children }: PortalProps) {
+export function Portal({ user, role, title, actions, children }: PortalProps) {
   return (
     <>
       <Header user={user} />
@@ -19,6 +20,7 @@ export function Portal({ user, role, title, children }: PortalProps) {
             <RoleIcon role={role} className="size-5" />
           </span>
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+          {actions && <div className="ml-auto flex flex-wrap gap-3">{actions}</div>}
         </div>
         <div className="mt-6">{children}</div>
       </main>
