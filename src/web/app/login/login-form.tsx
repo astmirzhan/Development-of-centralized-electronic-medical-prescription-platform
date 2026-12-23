@@ -23,7 +23,7 @@ export function LoginForm({ notice }: { notice?: string }) {
   return (
     <section
       aria-labelledby="sign-in-title"
-      className="rounded-2xl border border-line bg-white p-8 shadow-lg shadow-charcoal/5"
+      className="rounded-2xl border border-line bg-white p-6 shadow-lg sm:p-8 shadow-charcoal/5"
     >
       <h2 id="sign-in-title" className="text-xl font-bold tracking-tight">
         Sign In to Platform

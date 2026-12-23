@@ -21,7 +21,7 @@ export function PatientCard({ patient }: { patient: PatientProfile }) {
   ];
 
   return (
-    <section className="rounded-2xl border border-line bg-white p-6">
+    <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
       <h2 translate="no" className="text-xl font-bold tracking-tight wrap-break-word">
         {fullName}
       </h2>
@@ -32,7 +32,7 @@ export function PatientCard({ patient }: { patient: PatientProfile }) {
 
       <Allergies allergies={patient.allergies} />
 
-      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-5">
+      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
         {details.map(({ label, value }) => (
           <div key={label} className="min-w-0">
             <dt className="text-xs text-muted">{label}</dt>

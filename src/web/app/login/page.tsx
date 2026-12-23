@@ -28,7 +28,7 @@ export default async function LoginPage({ searchParams }: Props) {
   return (
     <>
       <Header />
-      <main className="mx-auto grid max-w-5xl gap-12 px-6 py-14 lg:grid-cols-2">
+      <main className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:gap-16 lg:py-14 lg:grid-cols-2">
         <div className="lg:pt-24">
           <h1 className="text-4xl font-bold leading-tight tracking-tight text-balance">
             Unified Electronic Medical Prescription Platform

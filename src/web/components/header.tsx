@@ -1,26 +1,40 @@
 import { Activity, LogOut } from "lucide-react";
 import { logout } from "@/app/login/actions";
-import type { UserProfile } from "@/lib/api/types";
+import type { Role, UserProfile } from "@/lib/api/types";
 import { ROLE_LABELS } from "@/lib/roles";
+import { NavLinks } from "./nav-links";
 import { RoleIcon } from "./role-icon";
 
+const NAVIGATION: Partial<Record<Role, { href: string; label: string }[]>> = {
+  doctor: [
+    { href: "/doctor/dashboard", label: "Prescriptions" },
+    { href: "/doctor/patients", label: "Patients" },
+  ],
+};
+
 export function Header({ user }: { user?: UserProfile }) {
+  const links = user && NAVIGATION[user.roles[0]];
   return (
     <header className="border-b border-line bg-white">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+        <div className="flex h-16 items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sage text-white">
             <Activity aria-hidden className="size-5" />
           </span>
           <div className="min-w-0">
-            <p translate="no" className="font-bold leading-tight">
+            <p translate="no" className="whitespace-nowrap font-bold leading-tight">
               e-Prescription
             </p>
-            <p className="hidden text-xs text-muted sm:block">
+            <p className="hidden text-xs text-muted lg:block">
               Centralized Electronic Medical Prescription Platform
             </p>
           </div>
         </div>
+        {links && (
+          <div className="order-last w-full pb-2 md:order-none md:w-auto md:pb-0">
+            <NavLinks links={links} />
+          </div>
+        )}
         {user && <Account user={user} />}
       </div>
     </header>
@@ -30,8 +44,8 @@ export function Header({ user }: { user?: UserProfile }) {
 function Account({ user }: { user: UserProfile }) {
   const role = user.roles[0];
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-line px-3 py-1.5">
+    <div className="ml-auto flex min-w-0 items-center gap-2">
+      <div className="hidden min-w-0 items-center gap-2.5 sm:flex">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-mint text-sage-deep">
           <RoleIcon role={role} className="size-3.5" />
         </span>
@@ -47,7 +61,7 @@ function Account({ user }: { user: UserProfile }) {
           type="submit"
           aria-label="Sign out"
           title="Sign out"
-          className="flex size-10 items-center justify-center rounded-xl border border-line text-danger transition-colors hover:bg-danger-soft"
+          className="-mr-3.5 flex size-11 items-center justify-center rounded-xl text-danger transition-colors hover:bg-danger-soft"
         >
           <LogOut aria-hidden className="size-4" />
         </button>
