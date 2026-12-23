@@ -1,4 +1,5 @@
-const date = new Intl.DateTimeFormat("ru-RU");
+// The server may run in UTC, so the time zone is set explicitly.
+const date = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Almaty" });
 const calendarDate = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC" });
 
 export function formatDate(timestamp: string) {

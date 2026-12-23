@@ -1,5 +1,5 @@
 // Written by hand from src/backend/api/openapi.yaml. Where the contract has no
-// response schema (patients), the shapes come from the Go models.
+// response schema (patients, lists), the shapes come from the Go models.
 
 export type Role = "doctor" | "pharmacist" | "patient" | "admin";
 
@@ -80,7 +80,7 @@ export type PrescriptionItem = {
   instruction_text?: string;
 };
 
-export type HistoryPrescription = {
+export type Prescription = {
   id: string;
   prescription_number: string;
   status: PrescriptionStatus;
@@ -92,6 +92,8 @@ export type HistoryPrescription = {
   clinic_name: string;
   valid_until: string;
   notes?: string;
+  /** Only in the doctor list, patient history does not return it. */
+  cancellation_reason?: string;
   created_at: string;
   items: PrescriptionItem[];
 };
@@ -102,5 +104,18 @@ export type PatientHistory = {
   total: number;
   limit: number;
   offset: number;
-  prescriptions: HistoryPrescription[];
+  prescriptions: Prescription[];
+};
+
+export type DoctorPrescription = Prescription & {
+  patient_id: string;
+  patient_iin: string;
+  patient_name: string;
+};
+
+export type PrescriptionList = {
+  total: number;
+  limit: number;
+  offset: number;
+  prescriptions: DoctorPrescription[];
 };
