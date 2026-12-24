@@ -10,10 +10,13 @@ const NAVIGATION: Partial<Record<Role, { href: string; label: string }[]>> = {
     { href: "/doctor/dashboard", label: "Prescriptions" },
     { href: "/doctor/patients", label: "Patients" },
   ],
+  pharmacist: [{ href: "/pharmacist/dashboard", label: "Pharmacy" }],
+  admin: [{ href: "/admin/dashboard", label: "Users" }],
 };
 
 export function Header({ user }: { user?: UserProfile }) {
-  const links = user && NAVIGATION[user.roles[0]];
+  // A user with two roles needs the pages of both.
+  const links = user?.roles.flatMap((role) => NAVIGATION[role] ?? []) ?? [];
   return (
     <header className="border-b border-line bg-white">
       <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
@@ -30,7 +33,7 @@ export function Header({ user }: { user?: UserProfile }) {
             </p>
           </div>
         </div>
-        {links && (
+        {links.length > 1 && (
           <div className="order-last w-full pb-2 md:order-none md:w-auto md:pb-0">
             <NavLinks links={links} />
           </div>
@@ -53,7 +56,9 @@ function Account({ user }: { user: UserProfile }) {
           <p translate="no" className="truncate text-sm font-semibold">
             {user.first_name} {user.last_name}
           </p>
-          <p className="text-xs text-muted">{ROLE_LABELS[role]}</p>
+          <p className="text-xs text-muted">
+            {user.roles.map((item) => ROLE_LABELS[item]).join(", ")}
+          </p>
         </div>
       </div>
       <form action={logout}>

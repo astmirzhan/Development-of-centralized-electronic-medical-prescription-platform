@@ -17,7 +17,7 @@ export default async function AdminDashboard({ searchParams }: Props) {
   return (
     <Portal user={user}>
       <PortalTitle role="admin">Admin Portal</PortalTitle>
-      <UserList role={role} page={page} />
+      <UserList currentUserId={user.id} role={role} page={page} />
     </Portal>
   );
 }

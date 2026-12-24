@@ -1,11 +1,13 @@
+import { buttonClass } from "@/components/button";
 import { Badge } from "@/components/status-badge";
 import type { AdminUser, Role } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 import { formatIin } from "@/lib/iin";
 import { fullName } from "@/lib/names";
 import { ROLE_LABELS } from "@/lib/roles";
+import type { UserAction } from "./user-dialogs";
 
-const COLUMNS = ["User", "Role", "Contacts", "Added", "Status"];
+const COLUMNS = ["User", "Role", "Contacts", "Added", "Status", "Actions"];
 
 const ROLE_COLORS: Record<Role, string> = {
   doctor: "border-sage/20 bg-mint text-sage-deep",
@@ -14,14 +16,24 @@ const ROLE_COLORS: Record<Role, string> = {
   admin: "border-sage-deep bg-sage-deep text-white",
 };
 
+type UserTableProps = {
+  users: AdminUser[];
+  currentUserId: string;
+  onAction: (action: UserAction) => void;
+};
+
 /** A table on wide screens. On narrow ones every row becomes a block, without side scrolling. */
-export function UserTable({ users }: { users: AdminUser[] }) {
+export function UserTable({ users, currentUserId, onAction }: UserTableProps) {
   return (
     <table className="mt-2 block w-full text-left text-sm lg:table">
       <thead className="hidden border-b border-line text-muted lg:table-header-group">
         <tr>
           {COLUMNS.map((label) => (
-            <th key={label} scope="col" className="py-3 pr-5 font-semibold last:pr-0">
+            <th
+              key={label}
+              scope="col"
+              className={`py-3 pr-5 font-semibold last:pr-0 ${label === "Added" ? hiddenOnLaptop : ""}`}
+            >
               {label}
             </th>
           ))}
@@ -29,16 +41,29 @@ export function UserTable({ users }: { users: AdminUser[] }) {
       </thead>
       <tbody className="block lg:table-row-group">
         {users.map((user) => (
-          <UserRow key={user.id} user={user} />
+          <UserRow
+            key={user.id}
+            user={user}
+            isCurrentUser={user.id === currentUserId}
+            onAction={onAction}
+          />
         ))}
       </tbody>
     </table>
   );
 }
 
+// Between 1024 and 1280 px there is no room for every column.
+const hiddenOnLaptop = "lg:hidden xl:table-cell";
 const cellClass = "block min-w-0 align-top lg:table-cell lg:py-4 lg:pr-5";
 
-function UserRow({ user }: { user: AdminUser }) {
+type UserRowProps = {
+  user: AdminUser;
+  isCurrentUser: boolean;
+  onAction: (action: UserAction) => void;
+};
+
+function UserRow({ user, isCurrentUser, onAction }: UserRowProps) {
   return (
     <tr className="grid grid-cols-[1fr_auto] gap-x-5 gap-y-2.5 border-b border-line py-5 last:border-0 last:pb-0 lg:table-row">
       <td className={`${cellClass} lg:max-w-72`}>
@@ -60,15 +85,40 @@ function UserRow({ user }: { user: AdminUser }) {
         <p className="tabular-nums">{user.phone}</p>
         <p className="text-xs text-muted wrap-break-word">{user.email}</p>
       </td>
-      <td className={`${cellClass} col-span-2 text-xs text-muted lg:text-sm lg:text-charcoal`}>
-        <span className="lg:hidden">Added </span>
+      <td className={`col-span-2 block align-top text-xs text-muted xl:py-4 xl:pr-5 xl:text-sm xl:text-charcoal ${hiddenOnLaptop}`}>
+        <span className="xl:hidden">Added </span>
         <span className="tabular-nums">{formatDate(user.created_at)}</span>
       </td>
-      <td className={`${cellClass} col-start-2 row-start-1 lg:pr-0`}>
+      <td className={`${cellClass} col-start-2 row-start-1`}>
         {user.is_active ? (
           <Badge color="border-sage/20 bg-mint text-sage-deep">Active</Badge>
         ) : (
           <Badge color="border-danger/20 bg-danger-soft text-danger">Suspended</Badge>
+        )}
+      </td>
+      <td className={`${cellClass} col-span-2 lg:py-3 lg:pr-0`}>
+        {isCurrentUser ? (
+          // Otherwise the last administrator could lock everyone out.
+          <p className="text-xs text-muted lg:py-2">This is you</p>
+        ) : (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => onAction({ type: "roles", user })}
+              aria-label={`Roles of ${fullName(user)}`}
+              className={buttonClass("compact")}
+            >
+              Roles
+            </button>
+            <button
+              type="button"
+              onClick={() => onAction({ type: "status", user })}
+              aria-label={`${user.is_active ? "Suspend" : "Reactivate"} ${fullName(user)}`}
+              className={`${buttonClass("compact")} ${user.is_active ? "text-danger" : "text-sage-deep"}`}
+            >
+              {user.is_active ? "Suspend" : "Reactivate"}
+            </button>
+          </div>
         )}
       </td>
     </tr>

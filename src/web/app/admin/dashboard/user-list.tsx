@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, UserPlus } from "lucide-react";
+import { CircleCheck, Search, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
@@ -8,23 +8,28 @@ import { buttonClass } from "@/components/button";
 import { inputClass, inputIconClass } from "@/components/fields";
 import { FilterLinks } from "@/components/filter-links";
 import { Pagination } from "@/components/pagination";
-import { api } from "@/lib/api/client";
+import { api, ApiRequestError } from "@/lib/api/client";
 import type { AdminUserList, Role } from "@/lib/api/types";
 import { normalizeSearch, PAGE_SIZE, ROLE_FILTERS, usersApiPath, usersHref } from "./filters";
+import { RolesDialog, StatusDialog, type UserAction } from "./user-dialogs";
 import { UserTable } from "./user-table";
 
-type Result = { path: string; list?: AdminUserList };
+type Result = { path: string; list?: AdminUserList; error?: string };
 
-export function UserList({ role, page }: { role?: Role; page: number }) {
+type UserListProps = { currentUserId: string; role?: Role; page: number };
+
+export function UserList({ currentUserId, role, page }: UserListProps) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [result, setResult] = useState<Result>();
   const [attempt, setAttempt] = useState(0);
+  const [action, setAction] = useState<UserAction>();
+  const [notice, setNotice] = useState<string>();
 
   const path = usersApiPath(role, search, page);
   const loading = result?.path !== path;
-  const failed = !loading && !result.list;
+  const error = loading ? undefined : result.error;
   const list = result?.list;
 
   useEffect(() => {
@@ -32,10 +37,13 @@ export function UserList({ role, page }: { role?: Role; page: number }) {
     const { signal } = controller;
     api
       .get<AdminUserList>(path, signal)
-      .catch(() => undefined)
-      .then((loaded) => {
+      .then(
+        (loaded): Result => ({ path, list: loaded }),
+        (cause): Result => ({ path, error: loadErrorMessage(cause) }),
+      )
+      .then((next) => {
         // A slow answer to an old search must not replace the newer one.
-        if (!signal.aborted) setResult({ path, list: loaded });
+        if (!signal.aborted) setResult(next);
       });
     return () => controller.abort();
   }, [path, attempt]);
@@ -58,6 +66,17 @@ export function UserList({ role, page }: { role?: Role; page: number }) {
 
   function retry() {
     setResult(undefined);
+    setAttempt((current) => current + 1);
+  }
+
+  function openAction(next: UserAction) {
+    setNotice(undefined);
+    setAction(next);
+  }
+
+  function showSaved(message: string) {
+    setNotice(message);
+    // Loads the list again: after a role change the user may not fit the filter.
     setAttempt((current) => current + 1);
   }
 
@@ -123,9 +142,18 @@ export function UserList({ role, page }: { role?: Role; page: number }) {
         {status}
       </p>
 
-      {failed && (
+      <div role="status">
+        {notice && (
+          <p className="mt-3 flex items-center gap-2 rounded-xl border border-sage/20 bg-mint px-4 py-3 text-sm font-semibold text-sage-deep">
+            <CircleCheck aria-hidden className="size-4 shrink-0" />
+            <span className="min-w-0 wrap-break-word">{notice}</span>
+          </p>
+        )}
+      </div>
+
+      {error && (
         <div role="alert" className="mt-5 text-sm">
-          <p className="text-danger">Could not load the users. Check your connection.</p>
+          <p className="text-danger">{error}</p>
           <button type="button" onClick={retry} className={`mt-4 ${buttonClass("secondary")}`}>
             Try Again
           </button>
@@ -137,7 +165,11 @@ export function UserList({ role, page }: { role?: Role; page: number }) {
         <div aria-busy={loading} className={loading ? "opacity-60" : undefined}>
           {list.users.length > 0 ? (
             <>
-              <UserTable users={list.users} />
+              <UserTable
+                users={list.users}
+                currentUserId={currentUserId}
+                onAction={openAction}
+              />
               <Pagination
                 page={page}
                 pageCount={Math.ceil(list.total / PAGE_SIZE)}
@@ -149,8 +181,27 @@ export function UserList({ role, page }: { role?: Role; page: number }) {
           )}
         </div>
       )}
+
+      {action?.type === "status" && (
+        <StatusDialog
+          user={action.user}
+          onSaved={showSaved}
+          onClosed={() => setAction(undefined)}
+        />
+      )}
+      {action?.type === "roles" && (
+        <RolesDialog user={action.user} onSaved={showSaved} onClosed={() => setAction(undefined)} />
+      )}
     </section>
   );
+}
+
+function loadErrorMessage(cause: unknown) {
+  if (cause instanceof ApiRequestError && cause.status === 403) {
+    // The token keeps the roles from the moment it was issued.
+    return "Your roles have changed. Sign out and sign in again.";
+  }
+  return "Could not load the users. Check your connection.";
 }
 
 type EmptyResultProps = { total: number; role?: Role; search: string };
