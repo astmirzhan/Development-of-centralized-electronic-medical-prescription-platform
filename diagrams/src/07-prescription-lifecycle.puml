@@ -1,0 +1,65 @@
+@startuml prescription_lifecycle
+!theme plain
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam ArrowColor #2C3E50
+skinparam state {
+  BackgroundColor #FFFFFF
+  BorderColor #2C3E50
+  BackgroundColor<<open>> #E8F4F8
+  BackgroundColor<<done>> #E8F8F5
+  BackgroundColor<<stopped>> #FADBD8
+  BackgroundColor<<planned>> #F4F6F7
+  BorderColor<<planned>> #95A5A6
+}
+
+title State Diagram: Prescription and Prescription Item Lifecycle (DIP-19)
+
+state "Prescription (prescriptions.status)" as Prescription {
+  state "draft" as Draft
+  state "active" as Active <<open>>
+  state "partially_dispensed" as Partial <<open>>
+  state "fully_dispensed" as Full <<done>>
+  state "cancelled" as Cancelled <<stopped>>
+  state "expired" as Expired <<planned>>
+
+  [*] --> Draft : create\n(verified doctor)
+  Draft --> Active : sign\n[EDS valid, author only]
+  Draft --> Cancelled : cancel\n[author or admin]
+  Active --> Cancelled : cancel\n[author or admin]
+  Active --> Partial : dispense\n[open items remain]
+  Active --> Full : dispense\n[no open items]
+  Partial --> Partial : dispense\n[open items remain]
+  Partial --> Full : dispense\n[no open items]
+  Active -[#95A5A6,dashed]-> Expired : valid_until passed\n(planned)
+  Partial -[#95A5A6,dashed]-> Expired : valid_until passed\n(planned)
+  Full --> [*]
+  Cancelled --> [*]
+}
+
+state "Prescription item (prescription_items.status)" as Item {
+  state "pending" as Pending
+  state "partially_dispensed" as ItemPartial <<open>>
+  state "dispensed" as ItemDone <<done>>
+  state "cancelled" as ItemCancelled <<stopped>>
+
+  [*] --> Pending : prescription created
+  Pending --> ItemPartial : dispense\n[total < prescribed]
+  Pending --> ItemDone : dispense\n[total = prescribed]
+  ItemPartial --> ItemPartial : dispense\n[total < prescribed]
+  ItemPartial --> ItemDone : dispense\n[total = prescribed]
+  Pending --> ItemCancelled : prescription cancelled
+  ItemDone --> [*]
+  ItemCancelled --> [*]
+}
+
+Prescription -[hidden]-> Item
+
+legend bottom
+  Dispensing requires all of: status active or partially_dispensed, valid_until in the future,
+  an unused QR token, and a quantity not above the remainder.
+  Open item: any status except dispensed and cancelled.
+  Dashed: the status exists in the database, but the API does not set it yet.
+  After valid_until the old status stays, and QR tokens and dispensing are refused.
+endlegend
+@enduml

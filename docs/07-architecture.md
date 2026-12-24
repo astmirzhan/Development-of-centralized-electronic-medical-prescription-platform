@@ -8,6 +8,8 @@
 | 2 | Use case | Yes | `02-use-case.puml` | `use-case.png` |
 | 3 | Component (draft) | Yes | `03-component.puml` | `component.png` |
 | 4 | Entity–relationship (ERD) | Additional | `04-erd.puml` | `erd.png` |
+| 7 | Prescription lifecycle (state) | Additional | `07-prescription-lifecycle.puml` | `prescription_lifecycle.png`, `prescription_lifecycle.svg` |
+| 8 | Deployment | Additional | `08-deployment.puml` | `deployment.png`, `deployment.svg` |
 
 ---
 
@@ -76,6 +78,10 @@ External systems shown as **future integrations** (not implemented in the MVP): 
 
 **Deployment:** one VPS with Docker Compose: `caddy`, `api` (Go binary), `ncanode`, `postgres`. Web portals are served behind the same proxy. The mobile app is distributed with Expo. No Redis or message broker in the MVP (decision D7).
 
+![Deployment diagram](../diagrams/export/deployment.png)
+
+`docker-compose.yml` currently starts `postgres`, `migrate`, `api`, and `ncanode` (only with the `eds` profile). `caddy` and the `web` container are planned and shown dashed.
+
 ## 4. Data model
 
 ![ERD](../diagrams/export/erd.png)
@@ -123,14 +129,21 @@ Anti-reuse relies on three layers: **single-use, short-lived QR tokens**, **row 
 
 ### 5.4 Prescription lifecycle
 
-```
-DRAFT ──sign──► ACTIVE ──partial dispense──► PARTIALLY_DISPENSED ──last item dispensed──► FULLY_DISPENSED
-                  │                                   │
-                  ├──cancel (doctor)──► CANCELLED      ├──cancel──► CANCELLED
-                  └──valid_until passed──► EXPIRED     └──valid_until passed──► EXPIRED
-```
+![Prescription lifecycle](../diagrams/export/prescription_lifecycle.png)
 
-Each prescription item has its own status: `pending → partially_dispensed → dispensed`, or `cancelled`.
+The diagram shows what the API does now:
+
+| From | To | Event | Condition |
+|---|---|---|---|
+| (new) | `draft` | Create | Verified doctor linked to a clinic |
+| `draft` | `active` | Sign | Valid EDS signature of the prescription's author |
+| `draft`, `active` | `cancelled` | Cancel | Author or administrator; EDS is not requested |
+| `active`, `partially_dispensed` | `partially_dispensed` | Dispense | At least one item is still open |
+| `active`, `partially_dispensed` | `fully_dispensed` | Dispense | No open items remain |
+
+- A partially dispensed prescription cannot be cancelled.
+- `expired` exists in the database, but the API does not set it yet. After `valid_until` the old status stays, and new QR tokens and dispensing are refused.
+- Each prescription item has its own status: `pending`, `partially_dispensed`, `dispensed`, or `cancelled`. Cancelling a prescription cancels all its pending items.
 
 ### 5.5 Sequence diagrams (UML 2.x)
 
@@ -152,6 +165,8 @@ To re-render the diagrams locally using Docker:
 docker run --rm -v "${PWD}/diagrams:/work" plantuml/plantuml:latest -tpng -o /work/export /work/src/05-sequence-issuance.puml /work/src/06-sequence-redemption.puml
 docker run --rm -v "${PWD}/diagrams:/work" plantuml/plantuml:latest -tsvg -o /work/export /work/src/05-sequence-issuance.puml /work/src/06-sequence-redemption.puml
 ```
+
+The lifecycle and deployment diagrams are rendered the same way from `07-prescription-lifecycle.puml` and `08-deployment.puml`.
 
 ## 6. Security architecture
 
