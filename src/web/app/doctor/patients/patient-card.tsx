@@ -1,14 +1,14 @@
-import { TriangleAlert } from "lucide-react";
+import { CirclePlus, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { buttonClass } from "@/components/button";
 import type { Allergy, PatientProfile } from "@/lib/api/types";
 import { formatCalendarDate } from "@/lib/format";
 import { formatIin } from "@/lib/iin";
+import { patientName } from "@/lib/patients";
 
 const GENDERS: Record<string, string> = { male: "Male", female: "Female" };
 
 export function PatientCard({ patient }: { patient: PatientProfile }) {
-  const fullName = [patient.last_name, patient.first_name, patient.middle_name]
-    .filter(Boolean)
-    .join(" ");
   const details = [
     {
       label: "Date of birth",
@@ -22,13 +22,23 @@ export function PatientCard({ patient }: { patient: PatientProfile }) {
 
   return (
     <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
-      <h2 translate="no" className="text-xl font-bold tracking-tight wrap-break-word">
-        {fullName}
-      </h2>
-      <p className="mt-0.5 font-mono text-sm">IIN {formatIin(patient.iin)}</p>
-      {!patient.is_active && (
-        <p className="mt-2 text-sm text-danger">This patient&apos;s account is blocked.</p>
-      )}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2 translate="no" className="text-xl font-bold tracking-tight wrap-break-word">
+            {patientName(patient)}
+          </h2>
+          <p className="mt-0.5 font-mono text-sm">IIN {formatIin(patient.iin)}</p>
+          {!patient.is_active && (
+            <p className="mt-2 text-sm text-danger">This patient&apos;s account is blocked.</p>
+          )}
+        </div>
+        {patient.is_active && (
+          <Link href="/doctor/prescriptions/new" className={`shrink-0 ${buttonClass("primary")}`}>
+            <CirclePlus aria-hidden className="size-4" />
+            Issue Prescription
+          </Link>
+        )}
+      </div>
 
       <Allergies allergies={patient.allergies} />
 
@@ -46,7 +56,7 @@ export function PatientCard({ patient }: { patient: PatientProfile }) {
   );
 }
 
-function Allergies({ allergies }: { allergies: Allergy[] }) {
+export function Allergies({ allergies }: { allergies: Allergy[] }) {
   if (allergies.length === 0) {
     return <p className="mt-4 rounded-xl bg-ivory px-4 py-3 text-sm">No allergies recorded.</p>;
   }

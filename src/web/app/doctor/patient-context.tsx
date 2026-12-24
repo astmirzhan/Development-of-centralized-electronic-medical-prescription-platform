@@ -5,6 +5,7 @@ import { createContext, useContext, useState } from "react";
 import { api, ApiRequestError } from "@/lib/api/client";
 import type { PatientHistory, PatientProfile } from "@/lib/api/types";
 
+const HOME_PATH = "/doctor/dashboard";
 const CHART_PATH = "/doctor/patients";
 
 type Chart = { patient: PatientProfile; history: PatientHistory };
@@ -46,7 +47,7 @@ export function PatientProvider({ children }: { children: React.ReactNode }) {
         api.get<PatientHistory>(`/patients/${iin}/prescriptions`),
       ]);
       setChart({ patient, history });
-      if (pathname !== CHART_PATH) router.push(CHART_PATH);
+      if (pathname === HOME_PATH) router.push(CHART_PATH);
     } catch (cause) {
       const notFound = cause instanceof ApiRequestError && cause.status === 404;
       setError(

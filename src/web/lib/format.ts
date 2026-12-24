@@ -10,3 +10,7 @@ export function formatDate(timestamp: string) {
 export function formatCalendarDate(day: string) {
   return calendarDate.format(new Date(day));
 }
+
+export function formatDays(count: number) {
+  return `${count} ${count === 1 ? "day" : "days"}`;
+}
