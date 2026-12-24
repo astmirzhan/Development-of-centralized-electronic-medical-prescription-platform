@@ -213,3 +213,34 @@ export type AdminUserList = {
   offset: number;
   users: AdminUser[];
 };
+
+export type AuditEntry = {
+  id: number;
+  prev_record_hash?: string;
+  record_hash: string;
+  /** Empty when nobody was signed in, for example after a failed sign-in with an unknown IIN. */
+  actor_id?: string;
+  actor_iin?: string;
+  actor_name?: string;
+  action: string;
+  entity_type: string;
+  entity_id?: string;
+  payload?: Record<string, unknown>;
+  ip_address?: string;
+  user_agent?: string;
+  created_at: string;
+};
+
+export type AuditList = {
+  total: number;
+  limit: number;
+  offset: number;
+  logs: AuditEntry[];
+};
+
+export type AuditCheck = {
+  valid: boolean;
+  checked_count: number;
+  broken_at_id?: number;
+  reason?: string;
+};

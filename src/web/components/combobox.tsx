@@ -109,7 +109,7 @@ export function Combobox<T>({
 
   return (
     <div>
-      <label htmlFor={id} className="text-sm font-semibold">
+      <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
       <div className="relative mt-2">

@@ -14,6 +14,7 @@ const NAVIGATION: Partial<Record<Role, { href: string; label: string }[]>> = {
   admin: [
     { href: "/admin/dashboard", label: "Users" },
     { href: "/admin/medicines", label: "Medicines" },
+    { href: "/admin/audit", label: "Audit Log" },
   ],
 };
 

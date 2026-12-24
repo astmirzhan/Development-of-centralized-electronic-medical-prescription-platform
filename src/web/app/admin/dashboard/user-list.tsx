@@ -11,7 +11,8 @@ import { Pagination } from "@/components/pagination";
 import { SearchForm } from "@/components/search-form";
 import type { AdminUserList, Role } from "@/lib/api/types";
 import { useApi } from "@/lib/api/use-api";
-import { normalizeSearch, PAGE_SIZE, ROLE_FILTERS, usersApiPath, usersHref } from "./filters";
+import { normalizeSearch } from "@/lib/user-search";
+import { PAGE_SIZE, ROLE_FILTERS, usersApiPath, usersHref } from "./filters";
 import { RolesDialog, StatusDialog, type UserAction } from "./user-dialogs";
 import { UserTable } from "./user-table";
 

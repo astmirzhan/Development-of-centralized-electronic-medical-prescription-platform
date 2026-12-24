@@ -30,7 +30,7 @@ export function SearchForm({ label, hint, onSearch }: SearchFormProps) {
 
   return (
     <form role="search" onSubmit={submit} className="mt-4">
-      <label htmlFor={id} className="text-sm font-semibold">
+      <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
       <div className="mt-2 flex flex-col gap-3 sm:flex-row">

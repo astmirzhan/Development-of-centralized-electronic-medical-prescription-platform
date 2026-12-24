@@ -5,6 +5,11 @@ const dateTime = new Intl.DateTimeFormat("ru-RU", {
   dateStyle: "short",
   timeStyle: "short",
 });
+const preciseTime = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Asia/Almaty",
+  dateStyle: "short",
+  timeStyle: "medium",
+});
 const calendarDate = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC" });
 
 export function formatDate(timestamp: string) {
@@ -13,6 +18,11 @@ export function formatDate(timestamp: string) {
 
 export function formatDateTime(timestamp: string) {
   return dateTime.format(new Date(timestamp));
+}
+
+/** With seconds, for the audit log. */
+export function formatPreciseTime(timestamp: string) {
+  return preciseTime.format(new Date(timestamp));
 }
 
 /** For values without a time, such as a birth date: the time zone must not shift the day. */
