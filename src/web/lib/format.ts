@@ -20,6 +20,11 @@ export function formatDateTime(timestamp: string) {
   return dateTime.format(new Date(timestamp));
 }
 
+/** The current day in Kazakhstan, like "2026-12-25". The Canadian format has this order. */
+export function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Almaty" }).format(new Date());
+}
+
 /** With seconds, for the audit log. */
 export function formatPreciseTime(timestamp: string) {
   return preciseTime.format(new Date(timestamp));

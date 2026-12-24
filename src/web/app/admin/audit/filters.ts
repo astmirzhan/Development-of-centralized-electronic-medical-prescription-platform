@@ -26,10 +26,11 @@ export function auditApiPath(
   { action, from, to }: AuditFilters,
   actorId: string | undefined,
   page: number,
+  limit = PAGE_SIZE,
 ) {
   const query = new URLSearchParams({
-    limit: String(PAGE_SIZE),
-    offset: String((page - 1) * PAGE_SIZE),
+    limit: String(limit),
+    offset: String((page - 1) * limit),
   });
   if (action) query.set("action", action);
   if (actorId) query.set("actor_id", actorId);

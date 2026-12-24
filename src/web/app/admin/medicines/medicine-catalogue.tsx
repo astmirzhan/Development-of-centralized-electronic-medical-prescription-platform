@@ -7,11 +7,9 @@ import { LoadError, SavedNotice } from "@/components/notice";
 import { SearchForm } from "@/components/search-form";
 import type { CatalogResponse, Medicine } from "@/lib/api/types";
 import { useApi } from "@/lib/api/use-api";
+import { MEDICINES_LIMIT, medicinesApiPath } from "./filters";
 import { MedicineForm } from "./medicine-form";
 import { MedicineTable } from "./medicine-table";
-
-// The most the API returns. It has no pages and no total, only a search.
-const LIMIT = 100;
 
 export function MedicineCatalogue() {
   const [search, setSearch] = useState("");
@@ -19,10 +17,8 @@ export function MedicineCatalogue() {
   const [notice, setNotice] = useState<string>();
   const titleRef = useRef<HTMLHeadingElement>(null);
 
-  const query = new URLSearchParams({ limit: String(LIMIT) });
-  if (search) query.set("q", search);
   const { data, error, loading, reload } = useApi<CatalogResponse<Medicine>>(
-    `/catalogs/medications?${query}`,
+    medicinesApiPath(search),
   );
 
   function open(medicine: Medicine | "new") {
@@ -45,7 +41,8 @@ export function MedicineCatalogue() {
 
   let status = "";
   if (loading) status = "Loading…";
-  else if (data && data.count >= LIMIT) status = `First ${LIMIT} shown. Use the search to find others.`;
+  else if (data && data.count >= MEDICINES_LIMIT)
+    status = `First ${MEDICINES_LIMIT} shown. Use the search to find others.`;
   else if (data) status = `${data.count} ${data.count === 1 ? "medicine" : "medicines"} found`;
 
   return (

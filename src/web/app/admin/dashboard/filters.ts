@@ -18,10 +18,15 @@ export function usersHref(role?: Role, page = 1) {
   return query.size > 0 ? `/admin/dashboard?${query}` : "/admin/dashboard";
 }
 
-export function usersApiPath(role: Role | undefined, search: string, page: number) {
+export function usersApiPath(
+  role: Role | undefined,
+  search: string,
+  page: number,
+  limit = PAGE_SIZE,
+) {
   const query = new URLSearchParams({
-    limit: String(PAGE_SIZE),
-    offset: String((page - 1) * PAGE_SIZE),
+    limit: String(limit),
+    offset: String((page - 1) * limit),
   });
   if (role) query.set("role", role);
   if (search) query.set("q", search);

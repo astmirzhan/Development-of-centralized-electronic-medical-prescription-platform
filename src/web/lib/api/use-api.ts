@@ -3,8 +3,11 @@ import { api, ApiRequestError } from "./client";
 
 type Result<T> = { path: string; data?: T; error?: string };
 
-/** Loads a list. The old data stays until the next answer, so the page does not jump. */
-export function useApi<T>(path: string) {
+/**
+ * Loads a list. The old data stays until the next answer, so the page does not jump.
+ * Another version loads the same path again.
+ */
+export function useApi<T>(path: string, version = 0) {
   const [result, setResult] = useState<Result<T>>();
   const [attempt, setAttempt] = useState(0);
   const loading = result?.path !== path;
@@ -23,7 +26,7 @@ export function useApi<T>(path: string) {
         if (!signal.aborted) setResult(next);
       });
     return () => controller.abort();
-  }, [path, attempt]);
+  }, [path, attempt, version]);
 
   function reload() {
     setResult((current) => (current?.data ? current : undefined));
