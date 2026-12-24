@@ -8,7 +8,9 @@ import { patientName } from "@/lib/patients";
 
 const GENDERS: Record<string, string> = { male: "Male", female: "Female" };
 
-export function PatientCard({ patient }: { patient: PatientProfile }) {
+type PatientCardProps = { patient: PatientProfile; hasDraft: boolean };
+
+export function PatientCard({ patient, hasDraft }: PatientCardProps) {
   const details = [
     {
       label: "Date of birth",
@@ -35,7 +37,7 @@ export function PatientCard({ patient }: { patient: PatientProfile }) {
         {patient.is_active && (
           <Link href="/doctor/prescriptions/new" className={`shrink-0 ${buttonClass("primary")}`}>
             <CirclePlus aria-hidden className="size-4" />
-            Issue Prescription
+            {hasDraft ? "Continue Prescription" : "Issue Prescription"}
           </Link>
         )}
       </div>

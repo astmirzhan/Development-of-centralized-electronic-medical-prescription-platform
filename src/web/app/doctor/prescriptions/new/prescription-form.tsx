@@ -1,14 +1,25 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
 import { TextArea, TextField } from "@/components/fields";
+import { api, ApiRequestError } from "@/lib/api/client";
+import type { PatientProfile, PrescriptionDetail } from "@/lib/api/types";
+import { usePatient } from "../../patient-context";
 import { DiagnosisField } from "./catalog-fields";
-import { checkDraft, type Draft, emptyDraft, emptyLine, hasErrors } from "./draft";
+import {
+  checkDraft,
+  type Draft,
+  emptyDraft,
+  emptyLine,
+  hasErrors,
+  toCreateRequest,
+} from "./draft";
 import { DraftReview } from "./draft-review";
 import { MedicineFields } from "./medicine-fields";
-import { SafetyCheck } from "./safety-check";
+import { type Attempt, SafetyCheck } from "./safety-check";
 
 const FREQUENCIES = [
   "Once a day",
@@ -20,11 +31,15 @@ const FREQUENCIES = [
   "As needed",
 ];
 
-export function PrescriptionForm({ patientId }: { patientId: string }) {
-  const [draft, setDraft] = useState(emptyDraft);
-  const [changed, setChanged] = useState(false);
+export function PrescriptionForm({ patient }: { patient: PatientProfile }) {
+  const { drafts, saveDraft, refreshHistory } = usePatient();
+  const router = useRouter();
+  const [draft, setDraft] = useState(() => drafts[patient.id] ?? emptyDraft());
   const [showErrors, setShowErrors] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const [approval, setApproval] = useState<Attempt | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -32,17 +47,10 @@ export function PrescriptionForm({ patientId }: { patientId: string }) {
   const errors = checkDraft(draft);
   const shown = showErrors ? errors : { lines: [] };
 
-  // The browser asks before a reload or closing the tab. The draft lives only in memory.
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changed]);
-
   function update(changes: Partial<Draft>) {
-    setDraft({ ...draft, ...changes });
-    setChanged(true);
+    const next = { ...draft, ...changes };
+    setDraft(next);
+    saveDraft(patient.id, next);
   }
 
   function addLine() {
@@ -64,6 +72,8 @@ export function PrescriptionForm({ patientId }: { patientId: string }) {
 
   function showStep(review: boolean) {
     setReviewing(review);
+    setApproval(null);
+    setSaveError(undefined);
     requestAnimationFrame(() => {
       titleRef.current?.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
@@ -82,6 +92,24 @@ export function PrescriptionForm({ patientId }: { patientId: string }) {
     );
   }
 
+  async function create() {
+    if (!approval || saving) return;
+    setSaving(true);
+    setSaveError(undefined);
+    try {
+      const { id } = await api.post<PrescriptionDetail>(
+        "/prescriptions",
+        toCreateRequest(draft, patient.iin, approval.justification),
+      );
+      saveDraft(patient.id, null);
+      refreshHistory();
+      router.push(`/doctor/prescriptions/${id}`);
+    } catch (cause) {
+      setSaveError(saveErrorMessage(cause));
+      setSaving(false);
+    }
+  }
+
   const title = (
     <h2 ref={titleRef} tabIndex={-1} className="text-lg font-bold outline-none">
       {reviewing ? "Check the Prescription" : "Prescription Details"}
@@ -93,15 +121,31 @@ export function PrescriptionForm({ patientId }: { patientId: string }) {
       <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
         {title}
         <p className="mt-1 text-sm">It is not saved or issued yet.</p>
-        <SafetyCheck patientId={patientId} draft={draft} />
+        <SafetyCheck patientId={patient.id} draft={draft} onApprove={setApproval} />
         <DraftReview draft={draft} />
-        <button
-          type="button"
-          onClick={() => showStep(false)}
-          className={`mt-4 h-12 w-full sm:w-auto ${buttonClass("secondary")}`}
-        >
-          Back to Editing
-        </button>
+        <p role="alert" className="mt-4 text-sm text-danger empty:hidden">
+          {saveError}
+        </p>
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          {approval && (
+            <button
+              type="button"
+              onClick={create}
+              disabled={saving}
+              className={`h-12 ${buttonClass("primary")}`}
+            >
+              {saving ? "Saving…" : "Save and Go to Signing"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => showStep(false)}
+            disabled={saving}
+            className={`h-12 ${buttonClass("secondary")}`}
+          >
+            Back to Editing
+          </button>
+        </div>
       </section>
     );
   }
@@ -168,4 +212,13 @@ export function PrescriptionForm({ patientId }: { patientId: string }) {
       </button>
     </form>
   );
+}
+
+function saveErrorMessage(cause: unknown) {
+  const status = cause instanceof ApiRequestError ? cause.status : 0;
+  if (status === 400) return "The service rejected the prescription. Go back and check the fields.";
+  if (status === 403) return "Your profile is not linked to a clinic. Contact the administrator.";
+  if (status === 404) return "The patient was not found or is blocked.";
+  // The request may have reached the service even though the answer did not come back.
+  return "No answer from the service. Look in “Prescriptions” before you try again: the draft may be saved.";
 }

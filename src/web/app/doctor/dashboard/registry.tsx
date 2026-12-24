@@ -42,6 +42,7 @@ export function Registry({ list, counts, status, page, pageCount }: RegistryProp
                 prescriptions={list.prescriptions}
                 firstColumn="person"
                 personLabel="Patient"
+                hrefFor={({ id }) => `/doctor/prescriptions/${id}`}
                 renderPerson={({ patient_name, patient_iin }) => (
                   <>
                     <p translate="no" className="font-semibold">{patient_name}</p>

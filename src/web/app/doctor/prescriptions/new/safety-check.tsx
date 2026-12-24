@@ -22,11 +22,18 @@ const SEVERITIES = [
   { severity: "minor", label: "for information", icon: Info, box: "border-info/20 bg-info-soft", text: "text-info" },
 ] as const;
 
-type Attempt = { justification: string };
+export type Attempt = { justification: string };
 type Outcome = { attempt: Attempt; result?: SafetyResult; error?: string };
 
+type SafetyCheckProps = {
+  patientId: string;
+  draft: Draft;
+  /** Gets null while the prescription is not allowed. Must be stable, like a state setter. */
+  onApprove: (approval: Attempt | null) => void;
+};
+
 /** Mount it anew after every edit: a reason written for other medicines must not be reused. */
-export function SafetyCheck({ patientId, draft }: { patientId: string; draft: Draft }) {
+export function SafetyCheck({ patientId, draft, onApprove }: SafetyCheckProps) {
   const [attempt, setAttempt] = useState<Attempt>({ justification: "" });
   const [outcome, setOutcome] = useState<Outcome>();
   const checking = outcome?.attempt !== attempt;
@@ -46,11 +53,13 @@ export function SafetyCheck({ patientId, draft }: { patientId: string; draft: Dr
       .post<SafetyResult>("/cds/check", request, signal)
       .then((next) => ({ attempt, result: next }))
       .catch((cause) => ({ attempt, error: errorMessage(cause) }))
-      .then((next) => {
-        if (!signal.aborted) setOutcome(next);
+      .then((next: Outcome) => {
+        if (signal.aborted) return;
+        setOutcome(next);
+        onApprove(next.result?.allowed ? attempt : null);
       });
     return () => controller.abort();
-  }, [patientId, draft, attempt]);
+  }, [patientId, draft, attempt, onApprove]);
 
   function checkAgain(justification: string) {
     setAttempt({ justification });

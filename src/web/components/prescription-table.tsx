@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Prescription, PrescriptionItem } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 import { currentStatus } from "@/lib/prescriptions";
@@ -9,6 +10,8 @@ type PrescriptionTableProps<T extends Prescription> = {
   firstColumn: "person" | "medication";
   personLabel: string;
   renderPerson: (prescription: T) => React.ReactNode;
+  /** Turns the prescription number into a link. */
+  hrefFor?: (prescription: T) => string;
 };
 
 /** A table on wide screens. On narrow ones every row becomes a block, without side scrolling. */
@@ -17,6 +20,7 @@ export function PrescriptionTable<T extends Prescription>({
   firstColumn,
   personLabel,
   renderPerson,
+  hrefFor,
 }: PrescriptionTableProps<T>) {
   const person = { label: personLabel, render: renderPerson };
   const medication = {
@@ -24,7 +28,7 @@ export function PrescriptionTable<T extends Prescription>({
     render: ({ items }: T) => <Medications items={items} />,
   };
   const diagnosis = { label: "Diagnosis", render: renderDiagnosis };
-  const number = { label: "Prescription", render: renderNumber };
+  const number = { label: "Prescription", render: (item: T) => renderNumber(item, hrefFor?.(item)) };
   const columns =
     firstColumn === "person"
       ? [person, medication, diagnosis, number]
@@ -80,10 +84,24 @@ function renderDiagnosis({ icd10_code, icd10_name_ru }: Prescription) {
   );
 }
 
-function renderNumber({ prescription_number, created_at, valid_until }: Prescription) {
+function renderNumber(
+  { prescription_number, created_at, valid_until }: Prescription,
+  href?: string,
+) {
   return (
     <div className="text-xs text-muted">
-      <p className="whitespace-nowrap font-mono">{prescription_number}</p>
+      <p className="whitespace-nowrap font-mono">
+        {href ? (
+          <Link
+            href={href}
+            className="inline-block py-1 font-semibold text-sage-deep underline underline-offset-2 hover:text-charcoal"
+          >
+            {prescription_number}
+          </Link>
+        ) : (
+          prescription_number
+        )}
+      </p>
       <div className="mt-1 flex flex-wrap gap-x-3 lg:block">
         <p>Issued {formatDate(created_at)}</p>
         <p>Valid until {formatDate(valid_until)}</p>

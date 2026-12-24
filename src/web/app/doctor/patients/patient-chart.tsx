@@ -5,12 +5,12 @@ import { PatientCard } from "./patient-card";
 import { PrescriptionHistory } from "./prescription-history";
 
 export function PatientChart() {
-  const { chart } = usePatient();
+  const { chart, drafts } = usePatient();
   if (!chart) return null;
   return (
     <>
-      <PatientCard patient={chart.patient} />
-      <PrescriptionHistory key={chart.patient.id} firstPage={chart.history} />
+      <PatientCard patient={chart.patient} hasDraft={chart.patient.id in drafts} />
+      <PrescriptionHistory key={chart.loadedAt} firstPage={chart.history} />
     </>
   );
 }

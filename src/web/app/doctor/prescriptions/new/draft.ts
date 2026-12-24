@@ -1,3 +1,4 @@
+import { addJustification } from "@/lib/prescriptions";
 import type { Diagnosis, Medicine, MedicineForm } from "@/lib/api/types";
 
 export type MedicineChoice = { medicine: Medicine; form: MedicineForm };
@@ -82,4 +83,23 @@ export function checkDraft(draft: Draft): DraftErrors {
 
 export function hasErrors({ diagnosis, validDays, lines }: DraftErrors) {
   return Boolean(diagnosis || validDays || lines.some((line) => Object.values(line).some(Boolean)));
+}
+
+/** Body for POST /prescriptions. Expects a draft that passed checkDraft(). */
+export function toCreateRequest(draft: Draft, patientIin: string, justification: string) {
+  return {
+    patient_iin: patientIin,
+    diagnosis_code: draft.diagnosis?.code,
+    valid_days: Number(draft.validDays),
+    notes: addJustification(draft.notes, justification),
+    items: draft.lines.map((line) => ({
+      medicine_form_id: line.choice?.form.id,
+      dosage_value: parseDose(line.dose),
+      dosage_unit: line.choice?.form.dosage_unit,
+      frequency: line.frequency.trim(),
+      duration_days: Number(line.days),
+      quantity_prescribed: Number(line.quantity),
+      instruction_text: line.instructions.trim(),
+    })),
+  };
 }

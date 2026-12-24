@@ -15,6 +15,15 @@ npm run build
 
 The API address is read from `API_BASE_URL`, by default `http://localhost:8080`. To change it, create `src/web/.env.local`.
 
+## Signing in development
+
+A real signature needs NCALayer, which is not connected yet. For local work the Next.js server can create the test signature that the Go API accepts when `NCA_TEST_MODE=true`:
+
+1. Copy `NCA_MOCK_SECRET` from the root `.env` to `src/web/.env.local`.
+2. Run `npm run dev`. The button "Sign with Test Key" appears on a draft prescription.
+
+It works only under `npm run dev`. The secret stays on the server, and in a production build the endpoint answers 404.
+
 ## How sign-in works
 
 - Tokens are kept in httpOnly cookies, so browser code cannot read them.

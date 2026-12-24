@@ -1,9 +1,18 @@
 // The server may run in UTC, so the time zone is set explicitly.
 const date = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Almaty" });
+const dateTime = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Asia/Almaty",
+  dateStyle: "short",
+  timeStyle: "short",
+});
 const calendarDate = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC" });
 
 export function formatDate(timestamp: string) {
   return date.format(new Date(timestamp));
+}
+
+export function formatDateTime(timestamp: string) {
+  return dateTime.format(new Date(timestamp));
 }
 
 /** For values without a time, such as a birth date: the time zone must not shift the day. */

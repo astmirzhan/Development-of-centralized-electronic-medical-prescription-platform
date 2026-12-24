@@ -165,3 +165,21 @@ export type SafetyResult = {
   requires_justification: boolean;
   warnings: SafetyWarning[];
 };
+
+export type Signature = {
+  id: string;
+  signer_iin: string;
+  cert_serial_number: string;
+  signed_at: string;
+};
+
+export type PrescriptionDetail = DoctorPrescription & {
+  diagnosis_id: number;
+  signatures?: Signature[];
+};
+
+export type CanonicalPayload = {
+  canonical_json: unknown;
+  /** SHA-256 of the exact bytes the signature must cover. */
+  payload_hash: string;
+};
