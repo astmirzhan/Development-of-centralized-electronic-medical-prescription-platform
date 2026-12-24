@@ -119,3 +119,34 @@ export type PrescriptionList = {
   offset: number;
   prescriptions: DoctorPrescription[];
 };
+
+export type CatalogResponse<T> = { items: T[]; count: number };
+
+export type Diagnosis = {
+  id: number;
+  code: string;
+  name_ru: string;
+  name_kz: string;
+};
+
+export type MedicineForm = {
+  id: string;
+  medicine_id: string;
+  form_type: string;
+  dosage_value: number;
+  dosage_unit: string;
+  package_quantity: number;
+  brands: { id: string; trade_name: string }[];
+};
+
+export type Medicine = {
+  id: string;
+  inn_name_ru: string;
+  inn_name_kz: string;
+  inn_name_en: string;
+  atc_code?: string;
+  is_prescription_required: boolean;
+  is_antibiotic: boolean;
+  is_narcotic: boolean;
+  forms: MedicineForm[];
+};

@@ -10,11 +10,17 @@ export class ApiRequestError extends Error {
 }
 
 // For client components. Requests go to our own server, which adds the token.
-async function request<T>(method: string, path: string, data?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  data?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
     headers: data === undefined ? undefined : { "Content-Type": "application/json" },
     body: data === undefined ? undefined : JSON.stringify(data),
+    signal,
   });
 
   if (response.status === 401) {
@@ -28,7 +34,7 @@ async function request<T>(method: string, path: string, data?: unknown): Promise
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>("GET", path),
+  get: <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal),
   post: <T>(path: string, data?: unknown) => request<T>("POST", path, data),
   patch: <T>(path: string, data?: unknown) => request<T>("PATCH", path, data),
 };
