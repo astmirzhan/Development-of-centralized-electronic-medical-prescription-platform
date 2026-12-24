@@ -12,13 +12,17 @@ const STATUSES: Record<PrescriptionStatus, { label: string; color: string }> = {
   cancelled: { label: "Cancelled", color: "border-danger/20 bg-danger-soft text-danger" },
 };
 
-export function StatusBadge({ status }: { status: PrescriptionStatus }) {
-  const { label, color } = STATUSES[status];
+export function Badge({ color, children }: { color: string; children: string }) {
   return (
     <span
       className={`inline-block whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold ${color}`}
     >
-      {label}
+      {children}
     </span>
   );
+}
+
+export function StatusBadge({ status }: { status: PrescriptionStatus }) {
+  const { label, color } = STATUSES[status];
+  return <Badge color={color}>{label}</Badge>;
 }

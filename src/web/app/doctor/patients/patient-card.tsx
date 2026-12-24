@@ -4,7 +4,7 @@ import { buttonClass } from "@/components/button";
 import type { Allergy, PatientProfile } from "@/lib/api/types";
 import { formatCalendarDate } from "@/lib/format";
 import { formatIin } from "@/lib/iin";
-import { patientName } from "@/lib/patients";
+import { fullName } from "@/lib/names";
 
 const GENDERS: Record<string, string> = { male: "Male", female: "Female" };
 
@@ -27,7 +27,7 @@ export function PatientCard({ patient, hasDraft }: PatientCardProps) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h2 translate="no" className="text-xl font-bold tracking-tight wrap-break-word">
-            {patientName(patient)}
+            {fullName(patient)}
           </h2>
           <p className="mt-0.5 font-mono text-sm">IIN {formatIin(patient.iin)}</p>
           {!patient.is_active && (

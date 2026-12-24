@@ -1,0 +1,170 @@
+"use client";
+
+import { Search } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect, useState } from "react";
+import { buttonClass } from "@/components/button";
+import { inputClass, inputIconClass } from "@/components/fields";
+import { FilterLinks } from "@/components/filter-links";
+import { Pagination } from "@/components/pagination";
+import { api } from "@/lib/api/client";
+import type { AdminUserList, Role } from "@/lib/api/types";
+import { normalizeSearch, PAGE_SIZE, ROLE_FILTERS, usersApiPath, usersHref } from "./filters";
+import { UserTable } from "./user-table";
+
+type Result = { path: string; list?: AdminUserList };
+
+export function UserList({ role, page }: { role?: Role; page: number }) {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const [search, setSearch] = useState("");
+  const [result, setResult] = useState<Result>();
+  const [attempt, setAttempt] = useState(0);
+
+  const path = usersApiPath(role, search, page);
+  const loading = result?.path !== path;
+  const failed = !loading && !result.list;
+  const list = result?.list;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api
+      .get<AdminUserList>(path, signal)
+      .catch(() => undefined)
+      .then((loaded) => {
+        // A slow answer to an old search must not replace the newer one.
+        if (!signal.aborted) setResult({ path, list: loaded });
+      });
+    return () => controller.abort();
+  }, [path, attempt]);
+
+  function applySearch(value: string) {
+    setSearch(normalizeSearch(value));
+    if (page > 1) router.push(usersHref(role));
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    applySearch(text);
+  }
+
+  function handleType(value: string) {
+    setText(value);
+    // An emptied field shows everyone again without one more press on Search.
+    if (!value && search) applySearch("");
+  }
+
+  function retry() {
+    setResult(undefined);
+    setAttempt((current) => current + 1);
+  }
+
+  let status = "";
+  if (loading) status = "Loading…";
+  else if (list) status = `${list.total} ${list.total === 1 ? "user" : "users"} found`;
+
+  return (
+    <section
+      aria-labelledby="users-title"
+      className="rounded-2xl border border-line bg-white p-5 sm:p-6"
+    >
+      <h2 id="users-title" className="text-lg font-bold">
+        Users
+      </h2>
+
+      <form role="search" onSubmit={submit} className="mt-4">
+        <label htmlFor="user-search" className="text-sm font-semibold">
+          Search users
+        </label>
+        <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+          <div className="grow">
+            <div className="relative">
+              <Search aria-hidden className={inputIconClass} />
+              <input
+                id="user-search"
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={100}
+                aria-describedby="user-search-hint"
+                value={text}
+                onChange={(event) => handleType(event.target.value)}
+                className={`${inputClass} pr-4`}
+              />
+            </div>
+            <p id="user-search-hint" className="mt-1.5 text-xs text-muted">
+              First name or last name, IIN, phone or email.
+            </p>
+          </div>
+          <button type="submit" className={`h-12 sm:min-w-32 ${buttonClass("primary")}`}>
+            Search
+          </button>
+        </div>
+      </form>
+
+      <FilterLinks
+        label="Filter by role"
+        options={ROLE_FILTERS.map((filter) => ({
+          label: filter.label,
+          href: usersHref(filter.role),
+          selected: filter.role === role,
+        }))}
+      />
+
+      <p role="status" className="mt-5 text-sm tabular-nums text-muted empty:hidden">
+        {status}
+      </p>
+
+      {failed && (
+        <div role="alert" className="mt-5 text-sm">
+          <p className="text-danger">Could not load the users. Check your connection.</p>
+          <button type="button" onClick={retry} className={`mt-4 ${buttonClass("secondary")}`}>
+            Try Again
+          </button>
+        </div>
+      )}
+
+      {/* The previous rows stay while the next ones load, so the page does not jump. */}
+      {list && (
+        <div aria-busy={loading} className={loading ? "opacity-60" : undefined}>
+          {list.users.length > 0 ? (
+            <>
+              <UserTable users={list.users} />
+              <Pagination
+                page={page}
+                pageCount={Math.ceil(list.total / PAGE_SIZE)}
+                hrefFor={(target) => usersHref(role, target)}
+              />
+            </>
+          ) : (
+            !loading && <EmptyResult total={list.total} role={role} search={search} />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type EmptyResultProps = { total: number; role?: Role; search: string };
+
+function EmptyResult({ total, role, search }: EmptyResultProps) {
+  if (total > 0) {
+    return (
+      <p className="mt-3 text-sm">
+        This page is empty.{" "}
+        <Link href={usersHref(role)} className="font-semibold text-sage-deep underline">
+          Go to the first page
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <p className="mt-3 text-sm">
+      {search
+        ? "Check the spelling, search by one word, or choose another role."
+        : "Nobody has this role yet."}
+    </p>
+  );
+}

@@ -184,3 +184,24 @@ export type CanonicalPayload = {
   /** SHA-256 of the exact bytes the signature must cover. */
   payload_hash: string;
 };
+
+export type AdminUser = {
+  id: string;
+  iin: string;
+  phone: string;
+  email?: string;
+  first_name: string;
+  last_name: string;
+  middle_name?: string;
+  is_active: boolean;
+  roles: Role[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminUserList = {
+  total: number;
+  limit: number;
+  offset: number;
+  users: AdminUser[];
+};

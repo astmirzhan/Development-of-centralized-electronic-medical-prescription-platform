@@ -1,7 +1,7 @@
 "use client";
 
 import { formatIin } from "@/lib/iin";
-import { patientName } from "@/lib/patients";
+import { fullName } from "@/lib/names";
 import { usePatient } from "../../patient-context";
 import { PatientSearch } from "../../patient-search";
 import { Allergies } from "../../patients/patient-card";
@@ -19,7 +19,7 @@ export function NewPrescription() {
         className="rounded-2xl border border-line bg-white p-5 lg:sticky lg:top-6 lg:order-last"
       >
         <p translate="no" className="font-bold wrap-break-word">
-          {patientName(patient)}
+          {fullName(patient)}
         </p>
         <p className="mt-0.5 font-mono text-sm">IIN {formatIin(patient.iin)}</p>
         <p className="mt-0.5 text-sm">Age {patient.age_years}</p>

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { FilterLinks } from "@/components/filter-links";
 import { Pagination } from "@/components/pagination";
 import { PrescriptionTable } from "@/components/prescription-table";
 import type { PrescriptionList } from "@/lib/api/types";
@@ -28,7 +28,15 @@ export function Registry({ list, counts, status, page, pageCount }: RegistryProp
         </p>
       ) : (
         <>
-          <Filters counts={counts} current={status} />
+          <FilterLinks
+            label="Filter by status"
+            options={FILTERS.map((filter, index) => ({
+              label: filter.label,
+              href: registryHref(filter.status),
+              selected: filter.status === status,
+              count: counts[index],
+            }))}
+          />
           {canContainExpired && (
             <p className="mt-3 text-sm text-muted">
               Includes prescriptions past their valid until date.
@@ -60,30 +68,5 @@ export function Registry({ list, counts, status, page, pageCount }: RegistryProp
         </>
       )}
     </section>
-  );
-}
-
-function Filters({ counts, current }: { counts: number[]; current: FilterStatus }) {
-  return (
-    <nav aria-label="Filter by status" className="mt-4 flex flex-wrap gap-2">
-      {FILTERS.map(({ status, label }, index) => {
-        const selected = status === current;
-        return (
-          <Link
-            key={label}
-            href={registryHref(status)}
-            aria-current={selected ? "true" : undefined}
-            className={`flex items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-semibold ${
-              selected
-                ? "border-sage bg-sage text-white"
-                : "border-line bg-ivory hover:border-sage/40 hover:bg-mint"
-            }`}
-          >
-            {label}
-            <span className={`tabular-nums ${selected ? "" : "text-muted"}`}>{counts[index]}</span>
-          </Link>
-        );
-      })}
-    </nav>
   );
 }
