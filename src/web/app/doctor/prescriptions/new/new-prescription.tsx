@@ -26,7 +26,7 @@ export function NewPrescription() {
         <Allergies allergies={patient.allergies} />
       </aside>
       {patient.is_active ? (
-        <PrescriptionForm key={patient.id} />
+        <PrescriptionForm key={patient.id} patientId={patient.id} />
       ) : (
         <p className="rounded-2xl border border-line bg-white p-5 text-sm sm:p-6">
           This patient&apos;s account is blocked, so a prescription cannot be issued.

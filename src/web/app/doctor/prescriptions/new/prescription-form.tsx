@@ -1,13 +1,14 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
-import { controlClass, TextField } from "@/components/fields";
+import { TextArea, TextField } from "@/components/fields";
 import { DiagnosisField } from "./catalog-fields";
 import { checkDraft, type Draft, emptyDraft, emptyLine, hasErrors } from "./draft";
 import { DraftReview } from "./draft-review";
 import { MedicineFields } from "./medicine-fields";
+import { SafetyCheck } from "./safety-check";
 
 const FREQUENCIES = [
   "Once a day",
@@ -19,7 +20,7 @@ const FREQUENCIES = [
   "As needed",
 ];
 
-export function PrescriptionForm() {
+export function PrescriptionForm({ patientId }: { patientId: string }) {
   const [draft, setDraft] = useState(emptyDraft);
   const [changed, setChanged] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -27,7 +28,6 @@ export function PrescriptionForm() {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const notesId = useId();
 
   const errors = checkDraft(draft);
   const shown = showErrors ? errors : { lines: [] };
@@ -93,6 +93,7 @@ export function PrescriptionForm() {
       <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
         {title}
         <p className="mt-1 text-sm">It is not saved or issued yet.</p>
+        <SafetyCheck patientId={patientId} draft={draft} />
         <DraftReview draft={draft} />
         <button
           type="button"
@@ -156,18 +157,11 @@ export function PrescriptionForm() {
           unit="days"
           error={shown.validDays}
         />
-        <div>
-          <label htmlFor={notesId} className="text-sm font-semibold">
-            Notes (optional)
-          </label>
-          <textarea
-            id={notesId}
-            rows={3}
-            value={draft.notes}
-            onChange={(event) => update({ notes: event.target.value })}
-            className={`${controlClass} mt-2 block px-4 py-3`}
-          />
-        </div>
+        <TextArea
+          label="Notes (optional)"
+          value={draft.notes}
+          onChange={(notes) => update({ notes })}
+        />
       </div>
       <button type="submit" className={`h-12 w-full sm:w-auto ${buttonClass("primary")}`}>
         Check Prescription

@@ -119,3 +119,33 @@ export function TextField({
     </div>
   );
 }
+
+type TextAreaProps = {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  ref?: Ref<HTMLTextAreaElement>;
+};
+
+export function TextArea({ label, value, onChange, error, ref }: TextAreaProps) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-semibold">
+        {label}
+      </label>
+      <textarea
+        ref={ref}
+        id={id}
+        rows={3}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={`${id}-error`}
+        className={`${controlClass} mt-2 block px-4 py-3`}
+      />
+      <FieldError id={`${id}-error`} message={error} />
+    </div>
+  );
+}

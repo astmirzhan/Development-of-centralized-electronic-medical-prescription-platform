@@ -150,3 +150,18 @@ export type Medicine = {
   is_narcotic: boolean;
   forms: MedicineForm[];
 };
+
+export type SafetyWarning = {
+  category: "ALLERGY" | "DRUG_INTERACTION" | "AGE_CONTRAINDICATION" | "DIAGNOSIS_COMPATIBILITY";
+  severity: "critical" | "moderate" | "minor";
+  code: string;
+  message: string;
+  medicine_ids: string[];
+};
+
+export type SafetyResult = {
+  allowed: boolean;
+  /** Stays false when a critical warning blocks the prescription: a reason would not help. */
+  requires_justification: boolean;
+  warnings: SafetyWarning[];
+};

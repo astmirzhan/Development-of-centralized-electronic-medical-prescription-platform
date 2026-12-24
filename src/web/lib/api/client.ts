@@ -35,6 +35,7 @@ async function request<T>(
 
 export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal),
-  post: <T>(path: string, data?: unknown) => request<T>("POST", path, data),
+  post: <T>(path: string, data?: unknown, signal?: AbortSignal) =>
+    request<T>("POST", path, data, signal),
   patch: <T>(path: string, data?: unknown) => request<T>("PATCH", path, data),
 };
