@@ -1,15 +1,14 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, KeyRound } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
-import { FieldError, IinField, inputClass, inputIconClass } from "@/components/fields";
+import { IinField, PasswordField } from "@/components/fields";
 import { login } from "./actions";
 
 export function LoginForm({ notice }: { notice?: string }) {
   const [state, submit, pending] = useActionState(login, {});
   const [iin, setIin] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const iinRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -40,36 +39,13 @@ export function LoginForm({ notice }: { notice?: string }) {
           autoComplete="username"
         />
 
-        <label htmlFor="password" className="mt-5 block text-sm font-semibold">
-          Password
-        </label>
-        <div className="relative mt-2">
-          <KeyRound aria-hidden className={inputIconClass} />
-          <input
-            ref={passwordRef}
-            id="password"
-            name="password"
-            type={showPassword ? "text" : "password"}
-            autoComplete="current-password"
-            spellCheck={false}
-            aria-invalid={Boolean(state.passwordError)}
-            aria-describedby="password-error"
-            className={`${inputClass} pr-12`}
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword(!showPassword)}
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute inset-y-1 right-1 flex w-10 items-center justify-center rounded-lg text-muted transition-colors hover:text-charcoal"
-          >
-            {showPassword ? (
-              <EyeOff aria-hidden className="size-5" />
-            ) : (
-              <Eye aria-hidden className="size-5" />
-            )}
-          </button>
-        </div>
-        <FieldError id="password-error" message={state.passwordError} />
+        <PasswordField
+          ref={passwordRef}
+          name="password"
+          autoComplete="current-password"
+          error={state.passwordError}
+          className="mt-5"
+        />
 
         <div role="alert">
           {message && (

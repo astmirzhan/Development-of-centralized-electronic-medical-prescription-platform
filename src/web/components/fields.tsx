@@ -1,7 +1,7 @@
 "use client";
 
-import { Fingerprint } from "lucide-react";
-import { type ChangeEvent, type InputHTMLAttributes, type Ref, useId } from "react";
+import { Eye, EyeOff, Fingerprint, KeyRound } from "lucide-react";
+import { type ChangeEvent, type InputHTMLAttributes, type Ref, useId, useState } from "react";
 import { formatIin, IIN_LENGTH, onlyIinDigits } from "@/lib/iin";
 
 export const controlClass =
@@ -92,7 +92,7 @@ export function TextField({
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="text-sm font-semibold">
+      <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
       <div className="relative mt-2">
@@ -133,7 +133,7 @@ export function TextArea({ label, value, onChange, error, maxLength, ref }: Text
   const id = useId();
   return (
     <div>
-      <label htmlFor={id} className="text-sm font-semibold">
+      <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
       <textarea
@@ -148,6 +148,82 @@ export function TextArea({ label, value, onChange, error, maxLength, ref }: Text
         className={`${controlClass} mt-2 block px-4 py-3`}
       />
       <FieldError id={`${id}-error`} message={error} />
+    </div>
+  );
+}
+
+type PasswordFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+  error?: string;
+  hint?: string;
+  ref?: Ref<HTMLInputElement>;
+};
+
+export function PasswordField({ error, hint, className = "", ...inputProps }: PasswordFieldProps) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="block text-sm font-semibold">
+        Password
+      </label>
+      <div className="relative mt-2">
+        <KeyRound aria-hidden className={inputIconClass} />
+        <input
+          {...inputProps}
+          id={id}
+          type={visible ? "text" : "password"}
+          spellCheck={false}
+          aria-invalid={Boolean(error)}
+          aria-describedby={`${id}-hint ${id}-error`}
+          className={`${inputClass} pr-12`}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible(!visible)}
+          aria-label={visible ? "Hide password" : "Show password"}
+          className="absolute inset-y-1 right-1 flex w-10 items-center justify-center rounded-lg text-muted transition-colors hover:text-charcoal"
+        >
+          {visible ? (
+            <EyeOff aria-hidden className="size-5" />
+          ) : (
+            <Eye aria-hidden className="size-5" />
+          )}
+        </button>
+      </div>
+      <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted empty:hidden">
+        {hint}
+      </p>
+      <FieldError id={`${id}-error`} message={error} />
+    </div>
+  );
+}
+
+type SelectFieldProps = {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: string[];
+  emptyLabel: string;
+};
+
+export function SelectField({ label, value, onChange, options, emptyLabel }: SelectFieldProps) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-semibold">
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${controlClass} mt-2 block h-12 px-3 text-charcoal`}
+      >
+        <option value="">{emptyLabel}</option>
+        {options.map((option) => (
+          <option key={option}>{option}</option>
+        ))}
+      </select>
     </div>
   );
 }

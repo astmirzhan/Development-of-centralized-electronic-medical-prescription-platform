@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Search, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
@@ -70,9 +70,15 @@ export function UserList({ role, page }: { role?: Role; page: number }) {
       aria-labelledby="users-title"
       className="rounded-2xl border border-line bg-white p-5 sm:p-6"
     >
-      <h2 id="users-title" className="text-lg font-bold">
-        Users
-      </h2>
+      <div className="flex items-center justify-between gap-4">
+        <h2 id="users-title" className="text-lg font-bold">
+          Users
+        </h2>
+        <Link href="/admin/users/new" className={buttonClass("secondary")}>
+          <UserPlus aria-hidden className="size-4" />
+          Add User
+        </Link>
+      </div>
 
       <form role="search" onSubmit={submit} className="mt-4">
         <label htmlFor="user-search" className="text-sm font-semibold">
