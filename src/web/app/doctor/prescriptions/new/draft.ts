@@ -1,5 +1,6 @@
-import { addJustification } from "@/lib/prescriptions";
 import type { Diagnosis, Medicine, MedicineForm } from "@/lib/api/types";
+import { checkDose, checkWholeNumber, parseDose } from "@/lib/numbers";
+import { addJustification } from "@/lib/prescriptions";
 
 export type MedicineChoice = { medicine: Medicine; form: MedicineForm };
 
@@ -41,18 +42,6 @@ export function emptyDraft(): Draft {
   return { diagnosis: null, validDays: "30", notes: "", lines: [emptyLine(1)] };
 }
 
-/** Accepts a comma too: "2,5" is the usual spelling in Kazakhstan. */
-export function parseDose(value: string) {
-  // The database keeps 8 digits before the point and 2 after it.
-  return /^\d{1,8}([.,]\d{1,2})?$/.test(value.trim()) ? Number(value.replace(",", ".")) : NaN;
-}
-
-function checkWholeNumber(value: string, max: number, emptyMessage: string) {
-  if (!value.trim()) return emptyMessage;
-  const number = /^\d+$/.test(value.trim()) ? Number(value) : NaN;
-  return number >= 1 && number <= max ? undefined : `Enter a whole number from 1 to ${max}.`;
-}
-
 function checkLine(line: MedicineLine, previous: MedicineLine[]): LineErrors {
   const formId = line.choice?.form.id;
   const repeated = formId && previous.some(({ choice }) => choice?.form.id === formId);
@@ -60,13 +49,9 @@ function checkLine(line: MedicineLine, previous: MedicineLine[]): LineErrors {
   if (!formId) choice = "Choose a medicine from the list.";
   else if (repeated) choice = "This medicine is already in the prescription.";
 
-  let dose: string | undefined;
-  if (!line.dose.trim()) dose = "Enter the dose.";
-  else if (!(parseDose(line.dose) > 0)) dose = "Enter a number above 0, for example 2.5.";
-
   return {
     choice,
-    dose,
+    dose: checkDose(line.dose),
     frequency: line.frequency.trim() ? undefined : "Enter how often to take it.",
     days: checkWholeNumber(line.days, MAX_DAYS, "Enter the number of days."),
     quantity: checkWholeNumber(line.quantity, MAX_QUANTITY, "Enter the quantity."),

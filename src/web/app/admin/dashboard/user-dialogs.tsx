@@ -2,6 +2,7 @@
 
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
+import { Checkbox } from "@/components/checkbox";
 import { Dialog, type DialogHandle } from "@/components/dialog";
 import { api, ApiRequestError } from "@/lib/api/client";
 import type { AdminUser, Role } from "@/lib/api/types";
@@ -68,18 +69,12 @@ export function RolesDialog({ user, onSaved, onClosed }: UserDialogProps) {
         <legend className="sr-only">Roles</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {ROLES.map((role) => (
-            <label
+            <Checkbox
               key={role}
-              className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 font-semibold hover:bg-ivory has-checked:border-sage has-checked:bg-mint has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-sage"
-            >
-              <input
-                type="checkbox"
-                checked={roles.includes(role)}
-                onChange={() => toggle(role)}
-                className="size-4 outline-none"
-              />
-              {ROLE_LABELS[role]}
-            </label>
+              label={ROLE_LABELS[role]}
+              checked={roles.includes(role)}
+              onChange={() => toggle(role)}
+            />
           ))}
         </div>
       </fieldset>

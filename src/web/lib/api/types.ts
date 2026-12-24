@@ -129,6 +129,14 @@ export type Diagnosis = {
   name_kz: string;
 };
 
+export type MedicineBrand = {
+  id: string;
+  trade_name: string;
+  manufacturer: string;
+  country: string;
+  reg_number: string;
+};
+
 export type MedicineForm = {
   id: string;
   medicine_id: string;
@@ -136,7 +144,7 @@ export type MedicineForm = {
   dosage_value: number;
   dosage_unit: string;
   package_quantity: number;
-  brands: { id: string; trade_name: string }[];
+  brands: MedicineBrand[];
 };
 
 export type Medicine = {

@@ -8,7 +8,7 @@ type NavLinksProps = { links: { href: string; label: string }[] };
 export function NavLinks({ links }: NavLinksProps) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Main" className="flex gap-1">
+    <nav aria-label="Main" className="flex flex-wrap gap-1">
       {links.map(({ href, label }) => {
         const current = pathname === href;
         return (

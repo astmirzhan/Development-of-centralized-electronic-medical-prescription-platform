@@ -11,7 +11,10 @@ const NAVIGATION: Partial<Record<Role, { href: string; label: string }[]>> = {
     { href: "/doctor/patients", label: "Patients" },
   ],
   pharmacist: [{ href: "/pharmacist/dashboard", label: "Pharmacy" }],
-  admin: [{ href: "/admin/dashboard", label: "Users" }],
+  admin: [
+    { href: "/admin/dashboard", label: "Users" },
+    { href: "/admin/medicines", label: "Medicines" },
+  ],
 };
 
 export function Header({ user }: { user?: UserProfile }) {
@@ -28,13 +31,13 @@ export function Header({ user }: { user?: UserProfile }) {
             <p translate="no" className="whitespace-nowrap font-bold leading-tight">
               e-Prescription
             </p>
-            <p className="hidden text-xs text-muted lg:block">
+            <p className="hidden text-xs text-muted xl:block">
               Centralized Electronic Medical Prescription Platform
             </p>
           </div>
         </div>
         {links.length > 1 && (
-          <div className="order-last w-full pb-2 md:order-none md:w-auto md:pb-0">
+          <div className="order-last w-full pb-2 lg:order-none lg:w-auto lg:pb-0">
             <NavLinks links={links} />
           </div>
         )}
