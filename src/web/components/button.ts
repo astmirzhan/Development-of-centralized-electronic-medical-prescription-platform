@@ -4,6 +4,7 @@ const base =
 const variants = {
   primary: `${base} bg-sage text-white hover:bg-sage-deep active:bg-sage-deep`,
   secondary: `${base} border border-line bg-white hover:bg-ivory active:bg-mint`,
+  danger: `${base} bg-danger text-white hover:bg-danger/90 active:bg-danger/90`,
 };
 
 export function buttonClass(variant: keyof typeof variants) {

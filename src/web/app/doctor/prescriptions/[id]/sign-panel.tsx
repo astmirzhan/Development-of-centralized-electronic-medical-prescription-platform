@@ -44,7 +44,9 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
   }
 
   const isDraft = prescription.status === "draft" && !signed;
-  if (!isDraft && !signed) return null;
+  // It may be cancelled right after signing, then "active now" would be wrong.
+  const showSuccess = signed && ["draft", "active"].includes(prescription.status);
+  if (!isDraft && !showSuccess) return null;
 
   return (
     <section
@@ -52,7 +54,7 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
       className="rounded-2xl border border-sage/20 bg-mint p-5 text-sm sm:p-6"
     >
       <div ref={statusRef} role="status" tabIndex={-1} className="outline-none">
-        {signed ? (
+        {showSuccess ? (
           <p className="flex items-center gap-2 font-semibold text-sage-deep">
             <CircleCheck aria-hidden className="size-4 shrink-0" />
             Signed. The prescription is active now.

@@ -125,10 +125,11 @@ type TextAreaProps = {
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  maxLength?: number;
   ref?: Ref<HTMLTextAreaElement>;
 };
 
-export function TextArea({ label, value, onChange, error, ref }: TextAreaProps) {
+export function TextArea({ label, value, onChange, error, maxLength, ref }: TextAreaProps) {
   const id = useId();
   return (
     <div>
@@ -139,6 +140,7 @@ export function TextArea({ label, value, onChange, error, ref }: TextAreaProps) 
         ref={ref}
         id={id}
         rows={3}
+        maxLength={maxLength}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={Boolean(error)}

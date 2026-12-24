@@ -175,6 +175,7 @@ export type Signature = {
 
 export type PrescriptionDetail = DoctorPrescription & {
   diagnosis_id: number;
+  cancelled_at?: string;
   signatures?: Signature[];
 };
 

@@ -10,6 +10,7 @@ import { canSignInDevelopment } from "@/lib/dev-signature";
 import { formatDate, formatDateTime, formatDays } from "@/lib/format";
 import { formatIin } from "@/lib/iin";
 import { currentStatus } from "@/lib/prescriptions";
+import { CancelPanel } from "./cancel-panel";
 import { SignPanel } from "./sign-panel";
 
 export const metadata: Metadata = { title: "Prescription" };
@@ -64,8 +65,13 @@ export default async function PrescriptionPage({ params }: { params: Promise<{ i
               <span className="block">Certificate {signature.cert_serial_number}</span>
             </Row>
           )}
-          {prescription.cancellation_reason && (
-            <Row label="Cancellation reason">{prescription.cancellation_reason}</Row>
+          {prescription.cancelled_at && (
+            <Row label="Cancelled">
+              {formatDateTime(prescription.cancelled_at)}
+              <span className="block">
+                Reason: {prescription.cancellation_reason || "not recorded"}
+              </span>
+            </Row>
           )}
           {prescription.notes && (
             <Row label="Notes">
@@ -80,6 +86,8 @@ export default async function PrescriptionPage({ params }: { params: Promise<{ i
           ))}
         </ol>
       </section>
+
+      <CancelPanel prescription={prescription} />
     </Portal>
   );
 }
