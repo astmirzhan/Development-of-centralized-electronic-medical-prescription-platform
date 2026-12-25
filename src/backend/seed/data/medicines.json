@@ -16,7 +16,7 @@
         "dosage_unit": "mg",
         "package_quantity": 20,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000001", "trade_name": "Flemoxin Solutab", "manufacturer": "Astellas Pharma", "country": "Netherlands", "reg_number": "RK-LS-5-010001"}
+          {"id": "30000000-0000-0000-0000-000000000001", "trade_name": "Flemoxin Solutab (Флемоксин Солютаб)", "manufacturer": "Astellas Pharma", "country": "Netherlands", "reg_number": "RK-LS-5-010001"}
         ]
       }
     ]
@@ -38,7 +38,7 @@
         "dosage_unit": "mg",
         "package_quantity": 3,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000002", "trade_name": "Sumamed", "manufacturer": "Pliva Hrvatska", "country": "Croatia", "reg_number": "RK-LS-5-010002"}
+          {"id": "30000000-0000-0000-0000-000000000002", "trade_name": "Sumamed (Сумамед)", "manufacturer": "Pliva Hrvatska", "country": "Croatia", "reg_number": "RK-LS-5-010002"}
         ]
       }
     ]
@@ -60,7 +60,7 @@
         "dosage_unit": "mg",
         "package_quantity": 10,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000003", "trade_name": "Ciprinol", "manufacturer": "KRKA", "country": "Slovenia", "reg_number": "RK-LS-5-010003"}
+          {"id": "30000000-0000-0000-0000-000000000003", "trade_name": "Ciprinol (Ципринол)", "manufacturer": "KRKA", "country": "Slovenia", "reg_number": "RK-LS-5-010003"}
         ]
       }
     ]
@@ -82,7 +82,7 @@
         "dosage_unit": "mg",
         "package_quantity": 100,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000004", "trade_name": "Warfarin Nycomed", "manufacturer": "Takeda", "country": "Poland", "reg_number": "RK-LS-5-010004"}
+          {"id": "30000000-0000-0000-0000-000000000004", "trade_name": "Warfarin Nycomed (Варфарин Никомед)", "manufacturer": "Takeda", "country": "Poland", "reg_number": "RK-LS-5-010004"}
         ]
       }
     ]
@@ -104,7 +104,7 @@
         "dosage_unit": "mg",
         "package_quantity": 30,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000005", "trade_name": "Aspirin Cardio", "manufacturer": "Bayer", "country": "Germany", "reg_number": "RK-LS-5-010005"}
+          {"id": "30000000-0000-0000-0000-000000000005", "trade_name": "Aspirin Cardio (Аспирин Кардио)", "manufacturer": "Bayer", "country": "Germany", "reg_number": "RK-LS-5-010005"}
         ]
       }
     ]
@@ -126,7 +126,7 @@
         "dosage_unit": "mg",
         "package_quantity": 20,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000006", "trade_name": "Nurofen Forte", "manufacturer": "Reckitt Benckiser", "country": "UK", "reg_number": "RK-LS-5-010006"}
+          {"id": "30000000-0000-0000-0000-000000000006", "trade_name": "Nurofen Forte (Нурофен Форте)", "manufacturer": "Reckitt Benckiser", "country": "UK", "reg_number": "RK-LS-5-010006"}
         ]
       }
     ]
@@ -148,7 +148,7 @@
         "dosage_unit": "mg",
         "package_quantity": 60,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000007", "trade_name": "Glucophage", "manufacturer": "Merck Sante", "country": "France", "reg_number": "RK-LS-5-010007"}
+          {"id": "30000000-0000-0000-0000-000000000007", "trade_name": "Glucophage (Глюкофаж)", "manufacturer": "Merck Sante", "country": "France", "reg_number": "RK-LS-5-010007"}
         ]
       }
     ]
@@ -170,7 +170,7 @@
         "dosage_unit": "mg",
         "package_quantity": 30,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000008", "trade_name": "Diroton", "manufacturer": "Gedeon Richter", "country": "Hungary", "reg_number": "RK-LS-5-010008"}
+          {"id": "30000000-0000-0000-0000-000000000008", "trade_name": "Diroton (Диротон)", "manufacturer": "Gedeon Richter", "country": "Hungary", "reg_number": "RK-LS-5-010008"}
         ]
       }
     ]
@@ -192,7 +192,7 @@
         "dosage_unit": "mg",
         "package_quantity": 30,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000009", "trade_name": "Omez", "manufacturer": "Dr. Reddy's", "country": "India", "reg_number": "RK-LS-5-010009"}
+          {"id": "30000000-0000-0000-0000-000000000009", "trade_name": "Omez (Омез)", "manufacturer": "Dr. Reddy's", "country": "India", "reg_number": "RK-LS-5-010009"}
         ]
       }
     ]
@@ -214,7 +214,7 @@
         "dosage_unit": "mg",
         "package_quantity": 1,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000010", "trade_name": "Rocephin", "manufacturer": "Roche", "country": "Switzerland", "reg_number": "RK-LS-5-010010"}
+          {"id": "30000000-0000-0000-0000-000000000010", "trade_name": "Rocephin (Роцефин)", "manufacturer": "Roche", "country": "Switzerland", "reg_number": "RK-LS-5-010010"}
         ]
       }
     ]
@@ -236,7 +236,7 @@
         "dosage_unit": "mg",
         "package_quantity": 28,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000011", "trade_name": "Plavix", "manufacturer": "Sanofi", "country": "France", "reg_number": "RK-LS-5-010011"}
+          {"id": "30000000-0000-0000-0000-000000000011", "trade_name": "Plavix (Плавикс)", "manufacturer": "Sanofi", "country": "France", "reg_number": "RK-LS-5-010011"}
         ]
       }
     ]
@@ -258,7 +258,7 @@
         "dosage_unit": "mg",
         "package_quantity": 30,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000012", "trade_name": "Atoris", "manufacturer": "KRKA", "country": "Slovenia", "reg_number": "RK-LS-5-010012"}
+          {"id": "30000000-0000-0000-0000-000000000012", "trade_name": "Atoris (Аторис)", "manufacturer": "KRKA", "country": "Slovenia", "reg_number": "RK-LS-5-010012"}
         ]
       }
     ]
@@ -280,7 +280,7 @@
         "dosage_unit": "mg",
         "package_quantity": 10,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000013", "trade_name": "Unidox Solutab", "manufacturer": "Astellas Pharma", "country": "Netherlands", "reg_number": "RK-LS-5-010013"}
+          {"id": "30000000-0000-0000-0000-000000000013", "trade_name": "Unidox Solutab (Юнидокс Солютаб)", "manufacturer": "Astellas Pharma", "country": "Netherlands", "reg_number": "RK-LS-5-010013"}
         ]
       }
     ]
@@ -302,7 +302,7 @@
         "dosage_unit": "mg",
         "package_quantity": 30,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000014", "trade_name": "Lorista", "manufacturer": "KRKA", "country": "Slovenia", "reg_number": "RK-LS-5-010014"}
+          {"id": "30000000-0000-0000-0000-000000000014", "trade_name": "Lorista (Лориста)", "manufacturer": "KRKA", "country": "Slovenia", "reg_number": "RK-LS-5-010014"}
         ]
       }
     ]
@@ -324,7 +324,7 @@
         "dosage_unit": "mg",
         "package_quantity": 20,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000015", "trade_name": "Panadol", "manufacturer": "GSK", "country": "Ireland", "reg_number": "RK-LS-5-010015"}
+          {"id": "30000000-0000-0000-0000-000000000015", "trade_name": "Panadol (Панадол)", "manufacturer": "GSK", "country": "Ireland", "reg_number": "RK-LS-5-010015"}
         ]
       }
     ]
@@ -346,7 +346,7 @@
         "dosage_unit": "mcg/dose",
         "package_quantity": 200,
         "brands": [
-          {"id": "30000000-0000-0000-0000-000000000016", "trade_name": "Ventolin", "manufacturer": "GSK", "country": "Spain", "reg_number": "RK-LS-5-010016"}
+          {"id": "30000000-0000-0000-0000-000000000016", "trade_name": "Ventolin (Вентолин)", "manufacturer": "GSK", "country": "Spain", "reg_number": "RK-LS-5-010016"}
         ]
       }
     ]
