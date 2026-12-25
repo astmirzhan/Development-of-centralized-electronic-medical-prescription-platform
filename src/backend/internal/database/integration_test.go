@@ -36,8 +36,12 @@ func TestMigrationUpSeedDownUpCycle(t *testing.T) {
 		t.Fatalf("expected exactly 24 tables from 04-erd.puml, got %d", tableCount)
 	}
 
-	// Migration down must cleanly drop search indexes, all 24 tables, and 6 enums.
-	for _, downFile := range []string{"000002_search_indexes.down.sql", "000001_init_schema.down.sql"} {
+	// Migration down must cleanly drop triggers/indexes, all 24 tables, and 6 enums.
+	for _, downFile := range []string{
+		"000003_clinical_audit_and_catalog_hardening.down.sql",
+		"000002_search_indexes.down.sql",
+		"000001_init_schema.down.sql",
+	} {
 		downSQL := testutil.ReadMigrationSQL(t, downFile)
 		if _, err := pool.Exec(ctx, downSQL); err != nil {
 			t.Fatalf("down migration %s failed: %v", downFile, err)
@@ -55,7 +59,11 @@ func TestMigrationUpSeedDownUpCycle(t *testing.T) {
 	}
 
 	// Re-applying up migrations + seed with a fresh connection pool (refreshes recreated ENUM OIDs).
-	for _, upFile := range []string{"000001_init_schema.up.sql", "000002_search_indexes.up.sql"} {
+	for _, upFile := range []string{
+		"000001_init_schema.up.sql",
+		"000002_search_indexes.up.sql",
+		"000003_clinical_audit_and_catalog_hardening.up.sql",
+	} {
 		upSQL := testutil.ReadMigrationSQL(t, upFile)
 		if _, err := pool.Exec(ctx, upSQL); err != nil {
 			t.Fatalf("re-apply up migration %s failed: %v", upFile, err)
@@ -174,7 +182,7 @@ func TestAuditLogHashChainVerificationPG16(t *testing.T) {
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT COALESCE(prev_record_hash, ''), record_hash, actor_id, action, entity_type, entity_id, payload, created_at
+		SELECT COALESCE(prev_record_hash, ''), record_hash, actor_id, action, entity_type, entity_id, payload, COALESCE(ip_address, ''), COALESCE(user_agent, ''), created_at
 		FROM audit_logs
 		ORDER BY id ASC
 	`)
@@ -188,11 +196,12 @@ func TestAuditLogHashChainVerificationPG16(t *testing.T) {
 	for rows.Next() {
 		var (
 			prevHash, recordHash, action, entityType string
+			ipAddress, userAgent                     string
 			rowActorID, rowEntityID                  *uuid.UUID
 			payload                                  []byte
 			createdAt                                time.Time
 		)
-		if err := rows.Scan(&prevHash, &recordHash, &rowActorID, &action, &entityType, &rowEntityID, &payload, &createdAt); err != nil {
+		if err := rows.Scan(&prevHash, &recordHash, &rowActorID, &action, &entityType, &rowEntityID, &payload, &ipAddress, &userAgent, &createdAt); err != nil {
 			t.Fatalf("scan audit row: %v", err)
 		}
 		if prevHash != expectedPrev {
@@ -203,6 +212,8 @@ func TestAuditLogHashChainVerificationPG16(t *testing.T) {
 			Action:     action,
 			EntityType: entityType,
 			EntityID:   rowEntityID,
+			IPAddress:  ipAddress,
+			UserAgent:  userAgent,
 		}, payload, createdAt)
 		if recomputed != recordHash {
 			t.Fatalf("hash mismatch at row %d: recomputed %s != stored %s", count, recomputed, recordHash)
