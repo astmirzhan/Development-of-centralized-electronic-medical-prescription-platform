@@ -115,7 +115,8 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 			icd.code,
 			p.status::text,
 			p.valid_until,
-			p.created_at
+			p.created_at,
+			COALESCE(p.notes, '')
 		FROM prescriptions p
 		JOIN users doc ON doc.id = p.doctor_id
 		JOIN organizations org ON org.id = p.clinic_id
@@ -132,6 +133,7 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 		&details.Status,
 		&details.Input.ValidUntil,
 		&details.Input.CreatedAt,
+		&details.Input.Notes,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -147,7 +149,8 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 			dosage_unit,
 			frequency,
 			duration_days,
-			quantity_prescribed
+			quantity_prescribed,
+			COALESCE(instruction_text, '')
 		FROM prescription_items
 		WHERE prescription_id = $1
 		ORDER BY medicine_form_id ASC, id ASC
@@ -166,6 +169,7 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 			&item.Frequency,
 			&item.DurationDays,
 			&item.QuantityPrescribed,
+			&item.InstructionText,
 		); err != nil {
 			return nil, fmt.Errorf("scan prescription item: %w", err)
 		}

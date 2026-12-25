@@ -23,6 +23,7 @@ type CanonicalItem struct {
 	Frequency          string `json:"frequency"`
 	DurationDays       int    `json:"duration_days"`
 	QuantityPrescribed int    `json:"quantity_prescribed"`
+	InstructionText    string `json:"instruction_text,omitempty"`
 }
 
 // CanonicalPrescription represents the immutable prescription payload signed by the doctor's EDS.
@@ -36,6 +37,8 @@ type CanonicalPrescription struct {
 	DiagnosisCode      string          `json:"diagnosis_code"`
 	ValidUntil         string          `json:"valid_until"`
 	CreatedAt          string          `json:"created_at"`
+	Notes              string          `json:"notes,omitempty"`
+	Justification      string          `json:"justification,omitempty"`
 	Items              []CanonicalItem `json:"items"`
 }
 
@@ -47,6 +50,7 @@ type PrescriptionItemInput struct {
 	Frequency          string
 	DurationDays       int
 	QuantityPrescribed int
+	InstructionText    string
 }
 
 // PrescriptionInput holds raw prescription values before canonical normalization.
@@ -59,6 +63,8 @@ type PrescriptionInput struct {
 	DiagnosisCode      string
 	ValidUntil         time.Time
 	CreatedAt          time.Time
+	Notes              string
+	Justification      string
 	Items              []PrescriptionItemInput
 }
 
@@ -89,6 +95,7 @@ func BuildCanonical(in PrescriptionInput) (CanonicalPrescription, error) {
 			Frequency:          strings.TrimSpace(item.Frequency),
 			DurationDays:       item.DurationDays,
 			QuantityPrescribed: item.QuantityPrescribed,
+			InstructionText:    strings.TrimSpace(item.InstructionText),
 		})
 	}
 
@@ -103,6 +110,8 @@ func BuildCanonical(in PrescriptionInput) (CanonicalPrescription, error) {
 		DiagnosisCode:      strings.TrimSpace(in.DiagnosisCode),
 		ValidUntil:         in.ValidUntil.UTC().Format(time.RFC3339),
 		CreatedAt:          in.CreatedAt.UTC().Format(time.RFC3339),
+		Notes:              strings.TrimSpace(in.Notes),
+		Justification:      strings.TrimSpace(in.Justification),
 		Items:              items,
 	}, nil
 }
@@ -165,5 +174,5 @@ func compareCanonicalItems(a, b CanonicalItem) int {
 		}
 		return 1
 	}
-	return 0
+	return strings.Compare(a.InstructionText, b.InstructionText)
 }
