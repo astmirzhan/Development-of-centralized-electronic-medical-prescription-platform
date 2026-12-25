@@ -11,6 +11,45 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ResolveCreateContext resolves patient UUID and ICD-10 diagnosis ID for CDS pre-checks.
+func (r *PGRepository) ResolveCreateContext(ctx context.Context, patientIIN, diagnosisCode string) (uuid.UUID, int, error) {
+	var patientID uuid.UUID
+	if err := r.pool.QueryRow(ctx, `
+		SELECT u.id
+		FROM users u
+		JOIN patient_profiles pp ON pp.user_id = u.id
+		WHERE u.iin = $1 AND u.is_active = true
+	`, patientIIN).Scan(&patientID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, 0, ErrPatientNotFound
+		}
+		return uuid.Nil, 0, fmt.Errorf("resolve patient by iin: %w", err)
+	}
+
+	var diagnosisID int
+	if err := r.pool.QueryRow(ctx, `SELECT id FROM icd10_codes WHERE code = $1`, diagnosisCode).Scan(&diagnosisID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, 0, ErrDiagnosisNotFound
+		}
+		return uuid.Nil, 0, fmt.Errorf("resolve icd10 diagnosis: %w", err)
+	}
+	return patientID, diagnosisID, nil
+}
+
+// ExpireOverdue transitions active or partially dispensed prescriptions past valid_until to expired.
+func (r *PGRepository) ExpireOverdue(ctx context.Context) (int64, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE prescriptions
+		SET status = 'expired', updated_at = NOW()
+		WHERE status IN ('active', 'partially_dispensed')
+		  AND valid_until <= NOW()
+	`)
+	if err != nil {
+		return 0, fmt.Errorf("expire overdue prescriptions: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // CreateDraftTx validates doctor, clinic, patient, diagnosis, and forms, then inserts a draft prescription.
 func (r *PGRepository) CreateDraftTx(
 	ctx context.Context,
@@ -87,11 +126,15 @@ func (r *PGRepository) CreateDraftTx(
 	if req.Notes != "" {
 		notesPtr = &req.Notes
 	}
+	var justPtr *string
+	if req.Justification != "" {
+		justPtr = &req.Justification
+	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO prescriptions (id, prescription_number, doctor_id, clinic_id, patient_id, diagnosis_id, status, valid_until, notes)
-		VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8)
-	`, rxID, rxNumber, doctorID, clinicID, patientID, diagnosisID, validUntil.UTC(), notesPtr); err != nil {
+		INSERT INTO prescriptions (id, prescription_number, doctor_id, clinic_id, patient_id, diagnosis_id, status, valid_until, notes, justification)
+		VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8, $9)
+	`, rxID, rxNumber, doctorID, clinicID, patientID, diagnosisID, validUntil.UTC(), notesPtr, justPtr); err != nil {
 		return nil, fmt.Errorf("insert draft prescription: %w", err)
 	}
 
@@ -166,7 +209,7 @@ func (r *PGRepository) ListPrescriptions(ctx context.Context, filter ListFilter)
 		       p.clinic_id, org.name,
 		       p.patient_id, pat.iin, TRIM(pat.last_name || ' ' || pat.first_name),
 		       p.diagnosis_id, ic.code, ic.name_ru,
-		       p.valid_until, COALESCE(p.notes, ''), COALESCE(p.cancellation_reason, ''), p.cancelled_at,
+		       p.valid_until, COALESCE(p.notes, ''), COALESCE(p.justification, ''), COALESCE(p.cancellation_reason, ''), p.cancelled_at,
 		       p.created_at, p.updated_at
 		FROM prescriptions p
 		JOIN users doc ON doc.id = p.doctor_id
@@ -194,7 +237,7 @@ func (r *PGRepository) ListPrescriptions(ctx context.Context, filter ListFilter)
 			&d.ClinicID, &d.ClinicName,
 			&d.PatientID, &d.PatientIIN, &d.PatientName,
 			&d.DiagnosisID, &d.ICD10Code, &d.ICD10NameRU,
-			&d.ValidUntil, &d.Notes, &d.CancellationReason, &d.CancelledAt,
+			&d.ValidUntil, &d.Notes, &d.Justification, &d.CancellationReason, &d.CancelledAt,
 			&d.CreatedAt, &d.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan prescription: %w", err)
@@ -332,7 +375,7 @@ func loadFullDetail(ctx context.Context, q rowQuerier, prescriptionID uuid.UUID)
 		       p.clinic_id, org.name,
 		       p.patient_id, pat.iin, TRIM(pat.last_name || ' ' || pat.first_name),
 		       p.diagnosis_id, ic.code, ic.name_ru,
-		       p.valid_until, COALESCE(p.notes, ''), COALESCE(p.cancellation_reason, ''), p.cancelled_at,
+		       p.valid_until, COALESCE(p.notes, ''), COALESCE(p.justification, ''), COALESCE(p.cancellation_reason, ''), p.cancelled_at,
 		       p.created_at, p.updated_at
 		FROM prescriptions p
 		JOIN users doc ON doc.id = p.doctor_id
@@ -346,7 +389,7 @@ func loadFullDetail(ctx context.Context, q rowQuerier, prescriptionID uuid.UUID)
 		&d.ClinicID, &d.ClinicName,
 		&d.PatientID, &d.PatientIIN, &d.PatientName,
 		&d.DiagnosisID, &d.ICD10Code, &d.ICD10NameRU,
-		&d.ValidUntil, &d.Notes, &d.CancellationReason, &d.CancelledAt,
+		&d.ValidUntil, &d.Notes, &d.Justification, &d.CancellationReason, &d.CancelledAt,
 		&d.CreatedAt, &d.UpdatedAt,
 	)
 	if err != nil {

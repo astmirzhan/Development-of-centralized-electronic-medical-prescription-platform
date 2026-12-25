@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
+	"github.com/xjam-byte/erx-platform/backend/internal/cds"
 	"github.com/xjam-byte/erx-platform/backend/internal/pki"
 )
 
@@ -42,7 +43,13 @@ type Service struct {
 	sigRepo     pki.SignatureRepository
 	verifier    pki.Verifier
 	auditLogger audit.Logger
+	cdsEngine   cds.Engine
 	logger      *slog.Logger
+}
+
+// SetCDSEngine attaches a CDS engine so Sign re-validates clinical safety before activation (B-01).
+func (s *Service) SetCDSEngine(engine cds.Engine) {
+	s.cdsEngine = engine
 }
 
 // NewService creates a prescription signing service.
@@ -112,6 +119,27 @@ func (s *Service) Sign(ctx context.Context, prescriptionID uuid.UUID, actor auth
 	if preDetails.Status != "draft" {
 		return nil, ErrInvalidStatusTransition
 	}
+	if !preDetails.Input.ValidUntil.After(time.Now().UTC()) {
+		return nil, ErrPrescriptionExpired
+	}
+	if s.cdsEngine != nil {
+		formIDs := make([]uuid.UUID, 0, len(preDetails.Input.Items))
+		for _, it := range preDetails.Input.Items {
+			formIDs = append(formIDs, it.MedicineFormID)
+		}
+		cdsRes, err := s.cdsEngine.Evaluate(ctx, cds.CheckRequest{
+			PatientID:       preDetails.PatientID,
+			DiagnosisID:     preDetails.DiagnosisID,
+			MedicineFormIDs: formIDs,
+			Justification:   preDetails.Input.Justification,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !cdsRes.Allowed {
+			return nil, &CDSBlockedError{Result: cdsRes}
+		}
+	}
 
 	canonicalBytes, hashHex, err := SerializeCanonical(preDetails.Input)
 	if err != nil {
@@ -134,6 +162,9 @@ func (s *Service) Sign(ctx context.Context, prescriptionID uuid.UUID, actor auth
 		}
 		if details.Status != "draft" {
 			return ErrInvalidStatusTransition
+		}
+		if !details.Input.ValidUntil.After(time.Now().UTC()) {
+			return ErrPrescriptionExpired
 		}
 
 		_, lockedHashHex, err := SerializeCanonical(details.Input)

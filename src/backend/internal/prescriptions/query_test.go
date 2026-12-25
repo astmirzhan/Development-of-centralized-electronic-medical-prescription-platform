@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
+	"github.com/xjam-byte/erx-platform/backend/internal/cds"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
 	"github.com/xjam-byte/erx-platform/backend/internal/pki"
 	"github.com/xjam-byte/erx-platform/backend/internal/prescriptions"
@@ -27,6 +28,8 @@ func TestPrescriptionLifecycleCreateListDetailCancel(t *testing.T) {
 	ctx := context.Background()
 	auditLogger := audit.NewPGLoggerWithPool(pool)
 
+	cdsRepo := cds.NewPGRepository(pool)
+	cdsSvc := cds.NewService(cdsRepo, nil)
 	rxRepo := prescriptions.NewPGRepository(pool)
 	sigRepo := pki.NewPGRepository()
 	verifier, err := pki.NewMockVerifier("test", true, "query-test-secret")
@@ -34,9 +37,12 @@ func TestPrescriptionLifecycleCreateListDetailCancel(t *testing.T) {
 		t.Fatalf("NewMockVerifier: %v", err)
 	}
 	rxSvc := prescriptions.NewService(rxRepo, rxRepo, sigRepo, verifier, auditLogger, nil)
+	rxSvc.SetCDSEngine(cdsSvc)
+	rxLifecycle := prescriptions.NewLifecycleService(rxRepo, auditLogger, nil)
+	rxLifecycle.SetCDSEngine(cdsSvc)
 	rxHandler := prescriptions.NewHandler(rxSvc, nil)
 	rxHandler.SetAuditLogger(auditLogger)
-	rxHandler.SetLifecycleService(prescriptions.NewLifecycleService(rxRepo, auditLogger, nil))
+	rxHandler.SetLifecycleService(rxLifecycle)
 
 	router := httpserver.NewRouter(httpserver.RouterDeps{
 		AuthMiddleware: auth.RequireAuth(queryTestJWTKey),
@@ -228,5 +234,84 @@ func TestPrescriptionLifecycleCreateListDetailCancel(t *testing.T) {
 	}
 	if !chainRes.Valid {
 		t.Fatalf("expected valid audit chain, got %+v", chainRes)
+	}
+
+	// 6. B-01: Creating prescription with allergen (Amoxicillin for patient 981105303419) -> 422 CDS_BLOCKED.
+	amoxFormID := uuid.MustParse("20000000-0000-0000-0000-000000000001")
+	allergyBody := createBody
+	allergyBody.Items = []prescriptions.CreatePrescriptionItemRequest{{
+		MedicineFormID:     amoxFormID,
+		DosageValue:        500,
+		DosageUnit:         "mg",
+		Frequency:          "2x/day",
+		DurationDays:       7,
+		QuantityPrescribed: 14,
+	}}
+	respAllergy := doReq(http.MethodPost, "/api/v1/prescriptions", doctorTok, allergyBody)
+	respAllergy.Body.Close()
+	if respAllergy.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 CDS_BLOCKED for allergic prescription, got %d", respAllergy.StatusCode)
+	}
+
+	// 7. B-11: Too-long frequency (>100) returns 400, not 500.
+	longFreqBody := createBody
+	longFreqBody.Items = []prescriptions.CreatePrescriptionItemRequest{{
+		MedicineFormID:     formID,
+		DosageValue:        500,
+		DosageUnit:         "mg",
+		Frequency:          string(make([]byte, 105)),
+		DurationDays:       5,
+		QuantityPrescribed: 10,
+	}}
+	respLongFreq := doReq(http.MethodPost, "/api/v1/prescriptions", doctorTok, longFreqBody)
+	respLongFreq.Body.Close()
+	if respLongFreq.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for frequency >100 chars, got %d", respLongFreq.StatusCode)
+	}
+
+	// 8. B-04 & B-17: Justification persisted on create; empty cancel reason returns 400.
+	justBody := createBody
+	justBody.Justification = "Clinically justified override"
+	respJust := doReq(http.MethodPost, "/api/v1/prescriptions", doctorTok, justBody)
+	var withJust prescriptions.PrescriptionDetailDTO
+	_ = json.NewDecoder(respJust.Body).Decode(&withJust)
+	respJust.Body.Close()
+	if respJust.StatusCode != http.StatusCreated || withJust.Justification != "Clinically justified override" {
+		t.Fatalf("expected justification persisted, got status=%d rx=%+v", respJust.StatusCode, withJust)
+	}
+	respEmptyCancel := doReq(http.MethodPatch, "/api/v1/prescriptions/"+withJust.ID.String()+"/cancel", doctorTok, map[string]any{})
+	respEmptyCancel.Body.Close()
+	if respEmptyCancel.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on cancel with empty reason, got %d", respEmptyCancel.StatusCode)
+	}
+
+	// 9. B-31: Expired draft cannot be signed -> 409 Conflict.
+	if _, err := pool.Exec(ctx, `UPDATE prescriptions SET valid_until = NOW() - INTERVAL '1 hour' WHERE id = $1`, withJust.ID); err != nil {
+		t.Fatalf("backdate valid_until: %v", err)
+	}
+	canPayload, err := rxSvc.GetCanonical(ctx, withJust.ID, auth.ActorContext{UserID: seed.DoctorUserID, IIN: "840315301294", Role: auth.RoleDoctor})
+	if err != nil {
+		t.Fatalf("GetCanonical: %v", err)
+	}
+	expiredCMS, err := pki.CreateTestEnvelope("query-test-secret", "840315301294", "DOC-CERT-1", canPayload.CanonicalJSON)
+	if err != nil {
+		t.Fatalf("CreateTestEnvelope: %v", err)
+	}
+	respSignExp := doReq(http.MethodPost, "/api/v1/prescriptions/"+withJust.ID.String()+"/sign", doctorTok, map[string]string{"cms_signature": expiredCMS})
+	respSignExp.Body.Close()
+	if respSignExp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 signing expired draft, got %d", respSignExp.StatusCode)
+	}
+
+	// 10. B-06: Overdue active prescription transitions to expired when listed.
+	if _, err := pool.Exec(ctx, `UPDATE prescriptions SET status = 'active', valid_until = NOW() - INTERVAL '2 hours' WHERE id = $1`, withJust.ID); err != nil {
+		t.Fatalf("set active overdue: %v", err)
+	}
+	respExpList := doReq(http.MethodGet, "/api/v1/prescriptions?status=expired", adminTok, nil)
+	var expList prescriptions.PrescriptionListResponse
+	_ = json.NewDecoder(respExpList.Body).Decode(&expList)
+	respExpList.Body.Close()
+	if respExpList.StatusCode != http.StatusOK || expList.Total != 1 {
+		t.Fatalf("expected 1 expired prescription after lazy expiry, got status=%d total=%d", respExpList.StatusCode, expList.Total)
 	}
 }
