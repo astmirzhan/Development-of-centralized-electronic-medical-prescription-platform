@@ -10,9 +10,9 @@
 
 | Member | Role | Owns (accountable) | Contributes to |
 |---|---|---|---|
-| **Mysyrgaliyev Mirzhan** | Team lead, backend, repository owner | Repository administration (access, branch protection), architecture, DB schema and migrations, `auth`, `prescriptions`, EDS integration (NCANode), CI/CD, VPS deployment, docs 01, 05, 07 | Code review of all backend PRs; load and security tests |
-| **Muratbayuly Abylaykhan** (`@xJam-byte`) | Backend + mobile | `dispensing`, `qr`, `audit`, `admin` modules; OpenAPI spec; React Native patient app; docs 03, 04 | Integration tests, mobile test checklist |
-| **Ibragim Nurkasym** | Frontend | Next.js portals (doctor, pharmacist, admin), NCALayer integration in browser, QR scanning, UI prototype; docs 02, 06, 08, 09 | E2E tests (Playwright), usability study |
+| **Mysyrgaliyev Mirzhan** | Team lead, backend, repository owner | Repository administration (access, branch protection), architecture, DB schema and migrations, `auth`, `prescriptions`, `admin`, EDS integration (NCANode), CI/CD, VPS deployment, docs 01, 05, 07, 10 | Code review of all backend PRs; load and security tests |
+| **Muratbayuly Abylaykhan** (`@xJam-byte`) | Backend | `cds`, `pki`, `qr`, `pharmacy`/`dispensing`, `catalogs`, `patients`, `audit` modules; OpenAPI spec; docs 03, 04 | Integration tests, contract tests |
+| **Ibragim Nurkasym** | Frontend + mobile | Next.js portals (doctor, pharmacist, admin), React Native patient app, NCALayer integration in browser, QR scanning, UI prototype; docs 02, 06, 08, 09 | E2E tests (Playwright), usability study |
 | **All** | | Conducting interviews (doc 02), weekly sync, reviewing each other's PRs | |
 | **Supervisor** Хаймульдин Асқар Ғазизұлы | | Reviews key deliverables at checkpoints (doc 11) | |
 
@@ -33,6 +33,8 @@ Dates of pre-defenses 2 and final are set by the university; update this table w
 | M5 — Final pre-defense | Apr 2027 (TBD) | Evaluation study (M1–M8), final report, deployed system | `final-pre-defense` |
 
 ## 3. Initial YouTrack backlog (for M1–M3)
+
+> Note: The table below reflects the initial M1 planning snapshot. Current live Sprint 2+ task IDs in YouTrack (`DIP-13`–`DIP-25`) track backend core/CI/CDS/PKI (`DIP-13`–`DIP-16`, Abylaykhan & Mirzhan), Auth/QR/Diagrams/Catalogs/OpenAPI (`DIP-17`–`DIP-22`, Mirzhan & Abylaykhan), Next.js doctor/admin portal (`DIP-23`, Nurkasym), pharmacist portal (`DIP-24`, Nurkasym), and patient mobile app (`DIP-25`, Nurkasym).
 
 Each task in YouTrack must have: **assignee, expected outcome, acceptance criteria, deadline, priority**. Branch and commit names use the task ID (e.g. `DIP-5-literature-review`, `DIP-5: Add literature review table`).
 
