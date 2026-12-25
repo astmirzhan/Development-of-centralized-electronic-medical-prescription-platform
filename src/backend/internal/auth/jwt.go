@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -217,9 +219,21 @@ func ParseAccessToken(signingKey, rawToken string, now time.Time) (ActorContext,
 	return actor, nil
 }
 
+// AccountStatusChecker checks live account active status and verified roles in storage
+// so deactivation and role revocation take effect immediately (FR-ADM-01 / B-22).
+type AccountStatusChecker interface {
+	CheckActorStatus(ctx context.Context, userID uuid.UUID) (isActive bool, roles []string, err error)
+}
+
 // JWTMiddleware authenticates requests bearing a valid Authorization: Bearer <jwt> header
 // and attaches ActorContext to the request context.
 func JWTMiddleware(signingKey string) func(http.Handler) http.Handler {
+	return JWTMiddlewareWithChecker(signingKey, nil)
+}
+
+// JWTMiddlewareWithChecker validates the bearer JWT and, when checker is non-nil,
+// verifies live users.is_active and refreshes verified roles from PostgreSQL.
+func JWTMiddlewareWithChecker(signingKey string, checker AccountStatusChecker) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -236,6 +250,26 @@ func JWTMiddleware(signingKey string) func(http.Handler) http.Handler {
 				return
 			}
 
+			if checker != nil {
+				isActive, liveRoles, err := checker.CheckActorStatus(r.Context(), actor.UserID)
+				if err != nil {
+					if errors.Is(err, ErrInvalidCredentials) {
+						writeAuthError(w, http.StatusUnauthorized, "UNAUTHORIZED", "account is inactive or access revoked")
+						return
+					}
+					writeAuthError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to verify account status")
+					return
+				}
+				if !isActive || len(liveRoles) == 0 {
+					writeAuthError(w, http.StatusUnauthorized, "UNAUTHORIZED", "account is inactive or access revoked")
+					return
+				}
+				actor.Roles = liveRoles
+				if !slices.Contains(liveRoles, actor.Role) {
+					actor.Role = liveRoles[0]
+				}
+			}
+
 			next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), actor)))
 		})
 	}
@@ -244,6 +278,11 @@ func JWTMiddleware(signingKey string) func(http.Handler) http.Handler {
 // RequireAuth is an alias for JWTMiddleware matching route-guard naming conventions.
 func RequireAuth(signingKey string) func(http.Handler) http.Handler {
 	return JWTMiddleware(signingKey)
+}
+
+// RequireAuthWithChecker enforces bearer JWT authentication plus live DB status/role checks.
+func RequireAuthWithChecker(signingKey string, checker AccountStatusChecker) func(http.Handler) http.Handler {
+	return JWTMiddlewareWithChecker(signingKey, checker)
 }
 
 // RequireRole enforces that the authenticated actor holds one of the allowed roles.

@@ -156,7 +156,8 @@ func (l *PGLogger) VerifyChain(ctx context.Context, pool *pgxpool.Pool) (*ChainV
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT id, COALESCE(prev_record_hash, ''), record_hash, actor_id, action, entity_type, entity_id, payload, created_at
+		SELECT id, COALESCE(prev_record_hash, ''), record_hash, actor_id, action, entity_type, entity_id, payload,
+		       COALESCE(ip_address, ''), COALESCE(user_agent, ''), created_at
 		FROM audit_logs
 		ORDER BY id ASC
 	`)
@@ -173,11 +174,12 @@ func (l *PGLogger) VerifyChain(ctx context.Context, pool *pgxpool.Pool) (*ChainV
 			id                      int64
 			prevHash, recordHash    string
 			action, entityType      string
+			ipAddress, userAgent    string
 			rowActorID, rowEntityID *uuid.UUID
 			payload                 []byte
 			createdAt               time.Time
 		)
-		if err := rows.Scan(&id, &prevHash, &recordHash, &rowActorID, &action, &entityType, &rowEntityID, &payload, &createdAt); err != nil {
+		if err := rows.Scan(&id, &prevHash, &recordHash, &rowActorID, &action, &entityType, &rowEntityID, &payload, &ipAddress, &userAgent, &createdAt); err != nil {
 			return nil, fmt.Errorf("scan audit chain row: %w", err)
 		}
 
@@ -195,6 +197,8 @@ func (l *PGLogger) VerifyChain(ctx context.Context, pool *pgxpool.Pool) (*ChainV
 			Action:     action,
 			EntityType: entityType,
 			EntityID:   rowEntityID,
+			IPAddress:  ipAddress,
+			UserAgent:  userAgent,
 		}, payload, createdAt)
 		if recomputed != recordHash {
 			brokenID := id
@@ -234,6 +238,10 @@ func ComputeRecordHash(prevHash string, entry Entry, payload []byte, createdAt t
 	h.Write(canonicalizePayload(payload))
 	h.Write([]byte("|"))
 	h.Write([]byte(createdAt.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)))
+	h.Write([]byte("|"))
+	h.Write([]byte(entry.IPAddress))
+	h.Write([]byte("|"))
+	h.Write([]byte(entry.UserAgent))
 	return hex.EncodeToString(h.Sum(nil))
 }
 

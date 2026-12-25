@@ -230,6 +230,9 @@ components:
           format: date-time
         notes:
           type: string
+        justification:
+          type: string
+          description: Clinical justification recorded when CDS returned a moderate warning.
         cancellation_reason:
           type: string
         cancelled_at:
@@ -457,6 +460,19 @@ components:
         forms:
           type: array
           items: { $ref: '#/components/schemas/MedicationFormInput' }
+    UpdateMedicationFormInput:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+        form_type: { type: string }
+        dosage_value: { type: number }
+        dosage_unit: { type: string }
+        package_quantity: { type: integer }
+        is_active: { type: boolean }
+        add_brands:
+          type: array
+          items: { $ref: '#/components/schemas/MedicationBrandInput' }
     UpdateMedicationRequest:
       type: object
       properties:
@@ -467,9 +483,31 @@ components:
         is_prescription_required: { type: boolean }
         is_antibiotic: { type: boolean }
         is_narcotic: { type: boolean }
+        is_active: { type: boolean }
         add_forms:
           type: array
           items: { $ref: '#/components/schemas/MedicationFormInput' }
+        update_forms:
+          type: array
+          items: { $ref: '#/components/schemas/UpdateMedicationFormInput' }
+    OrganizationDTO:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        bin: { type: string }
+        name: { type: string }
+        org_type: { type: string, enum: [clinic, pharmacy] }
+        address: { type: string }
+        phone: { type: string }
+        license_number: { type: string }
+        is_verified: { type: boolean }
+    OrganizationListResponse:
+      type: object
+      properties:
+        total: { type: integer }
+        organizations:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizationDTO' }
     PrescriptionStatus:
       type: string
       enum: [draft, active, partially_dispensed, fully_dispensed, expired, cancelled]
@@ -758,6 +796,7 @@ paths:
                 diagnosis_code: { type: string }
                 valid_days: { type: integer, default: 30 }
                 notes: { type: string }
+                justification: { type: string, description: Required when CDS reports a moderate warning }
                 items:
                   type: array
                   minItems: 1
@@ -769,6 +808,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PrescriptionDetailDTO'
+        '400': { description: Invalid input or field length violation }
+        '422': { description: Blocked by clinical decision support (details.cds_result) }
     get:
       tags: [Prescriptions]
       security: [{ bearerAuth: [] }]
@@ -1062,6 +1103,23 @@ paths:
       summary: Verify SHA-256 hash-chain integrity across all audit_logs (admin)
       responses:
         '200': { description: Verification report (valid, checked_count) }
+  /api/v1/admin/organizations:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: List clinic and pharmacy organizations for staff binding (admin)
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string, enum: [clinic, pharmacy] }
+      responses:
+        '200':
+          description: Organization list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationListResponse'
+        '400': { description: Unsupported organization type }
   /api/v1/admin/users:
     get:
       tags: [Admin]
@@ -1108,8 +1166,9 @@ paths:
                 doctor_profile:
                   type: object
                   description: Required when roles include doctor
-                  required: [license_number, specialization]
+                  required: [clinic_id, license_number, specialization]
                   properties:
+                    clinic_id: { type: string, format: uuid }
                     license_number: { type: string }
                     specialization: { type: string }
                 pharmacist_profile:
@@ -1176,8 +1235,28 @@ paths:
                   type: array
                   items: { type: string }
                 verified: { type: boolean, default: true }
+                doctor_profile:
+                  type: object
+                  properties:
+                    clinic_id: { type: string, format: uuid }
+                    license_number: { type: string }
+                    specialization: { type: string }
+                pharmacist_profile:
+                  type: object
+                  properties:
+                    pharmacy_id: { type: string, format: uuid }
+                    specialist_cert_number: { type: string }
+                patient_profile:
+                  type: object
+                  properties:
+                    date_of_birth: { type: string, format: date }
+                    gender: { type: string }
+                    blood_group: { type: string }
+                    emergency_contact: { type: string }
       responses:
         '200': { description: Updated user roles }
+        '400': { description: Missing required role profile or invalid profile input }
+        '409': { description: Cannot remove admin role from last active administrator }
   /api/v1/admin/medications:
     post:
       tags: [Admin]

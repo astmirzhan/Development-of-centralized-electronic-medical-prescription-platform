@@ -145,4 +145,16 @@ func TestPatientLookupAllergiesAndHistory(t *testing.T) {
 	if hist.Total != 1 || len(hist.Prescriptions) != 1 || len(hist.Prescriptions[0].Items) != 1 {
 		t.Fatalf("unexpected prescription history: %+v", hist)
 	}
+
+	// 5. Verify patient:viewed audit entry was recorded on chart lookup (B-12).
+	var viewCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM audit_logs
+		WHERE actor_id = $1 AND action = 'patient:viewed' AND entity_type = 'patient' AND entity_id = $2
+	`, seed.DoctorUserID, seed.PatientUserID).Scan(&viewCount); err != nil {
+		t.Fatalf("count patient:viewed audits: %v", err)
+	}
+	if viewCount != 1 {
+		t.Fatalf("expected 1 patient:viewed audit record, got %d", viewCount)
+	}
 }

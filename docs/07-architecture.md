@@ -94,10 +94,10 @@ The database has **24 tables in six groups**:
 Design notes:
 - **Catalogue by INN.** Doctors prescribe by INN and dosage form (`medicine_forms`); the pharmacist records the trade name actually dispensed (`medicine_brands`). This matches the practice of prescribing by international non-proprietary name.
 - **Quantities on the item.** `prescription_items.quantity_dispensed` can never exceed `quantity_prescribed` (CHECK constraint). This is the last line of defence against over-dispensing even if application logic fails.
-- **One signatures table.** `signatures` stores doctor signatures (prescription, cancellation) and pharmacist signatures (dispensing), with signer IIN, certificate serial, OCSP status, and verification result.
+- **One signatures table.** `signatures` stores doctor prescription-issuance signatures and pharmacist dispensing signatures, with signer IIN, certificate serial, OCSP status, and verification result. Cancellation is authenticated, ownership-checked, requires a mandatory reason, and is recorded in `audit_logs` (without requiring a separate CMS signature in the MVP).
 - **QR tokens store only a hash.** `qr_tokens.token_hash` is stored, never the token itself, so a database leak does not expose valid tokens.
-- **Audit chain.** Each `audit_logs` row stores `prev_record_hash` and `record_hash = SHA-256(prev_record_hash || canonical record)`. The application database role has `INSERT` and `SELECT` only on this table.
-- **Login methods.** Doctors and pharmacists log in with EDS, patients with phone + OTP. `users.password_hash` is therefore nullable and used only for administrator accounts.
+- **Audit chain.** Each `audit_logs` row stores `prev_record_hash` and `record_hash = SHA-256(prev_record_hash || canonical record)`. A PostgreSQL `BEFORE UPDATE OR DELETE` trigger enforces append-only immutability, and `ip_address` / `user_agent` are included in the hash.
+- **Login methods.** Doctors and pharmacists support EDS login via NCALayer/NCANode, and patients support phone + OTP. IIN + password login (`users.password_hash`) is also supported across roles for administration and local/demo access (matching `docs/06` `FR-AUTH-01`).
 
 ## 5. Key scenarios
 

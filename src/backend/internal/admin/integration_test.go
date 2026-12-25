@@ -195,18 +195,80 @@ func TestAdminUsersMedicationsAndAuditAPI(t *testing.T) {
 		t.Fatalf("expected refresh token revocation on deactivation, got %d", revokedCount)
 	}
 
-	// 4. Update user roles -> 200.
+	// 4. Update user roles: missing doctor_profile -> 400 (B-23); with clinic_id + profile -> 200 (B-02, B-23).
+	respRolesBad := doReq(http.MethodPatch, "/api/v1/admin/users/"+createdUser.ID.String()+"/roles", adminTok, admin.UpdateUserRolesRequest{
+		Roles: []string{auth.RoleDoctor, auth.RoleAdmin},
+	})
+	respRolesBad.Body.Close()
+	if respRolesBad.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 promoting user to doctor without profile, got %d", respRolesBad.StatusCode)
+	}
+
 	respRoles := doReq(http.MethodPatch, "/api/v1/admin/users/"+createdUser.ID.String()+"/roles", adminTok, admin.UpdateUserRolesRequest{
 		Roles: []string{auth.RoleDoctor, auth.RoleAdmin},
+		DoctorProfile: &admin.DoctorProfileInput{
+			ClinicID:       seed.ClinicOrgID,
+			LicenseNumber:  "KZ-DOC-NEW-999",
+			Specialization: "General Practice",
+		},
 	})
 	defer respRoles.Body.Close()
 	if respRoles.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on update roles, got %d", respRoles.StatusCode)
+		t.Fatalf("expected 200 on update roles with profile, got %d", respRoles.StatusCode)
 	}
 	var roleUpdated admin.AdminUserDTO
 	_ = json.NewDecoder(respRoles.Body).Decode(&roleUpdated)
-	if len(roleUpdated.Roles) != 2 {
-		t.Fatalf("expected 2 updated roles, got %+v", roleUpdated.Roles)
+	if len(roleUpdated.Roles) != 2 || roleUpdated.OrganizationName == "" || roleUpdated.LicenseNumber != "KZ-DOC-NEW-999" {
+		t.Fatalf("expected 2 updated roles with org/license metadata, got %+v", roleUpdated)
+	}
+
+	// Verify B-03: GET /admin/organizations lists clinics and pharmacies.
+	respOrgs := doReq(http.MethodGet, "/api/v1/admin/organizations?type=pharmacy", adminTok, nil)
+	var orgList admin.OrganizationListResponse
+	_ = json.NewDecoder(respOrgs.Body).Decode(&orgList)
+	respOrgs.Body.Close()
+	if respOrgs.StatusCode != http.StatusOK || orgList.Total != 1 || orgList.Organizations[0].OrgType != "pharmacy" {
+		t.Fatalf("expected 1 pharmacy org, got status=%d res=%+v", respOrgs.StatusCode, orgList)
+	}
+
+	// Verify B-24: Admin cannot deactivate self -> 409 Conflict.
+	respSelfBlock := doReq(http.MethodPatch, "/api/v1/admin/users/"+seed.AdminUserID.String()+"/status", adminTok, admin.UpdateUserStatusRequest{IsActive: &inactive})
+	respSelfBlock.Body.Close()
+	if respSelfBlock.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 on self-deactivation, got %d", respSelfBlock.StatusCode)
+	}
+
+	// Verify B-18: Full name search ("Kassymov Aibek" / "Kassymov" + first name) finds seeded doctor.
+	respFullName := doReq(http.MethodGet, "/api/v1/admin/users?q=Omarov+Timur", adminTok, nil)
+	var fullNameRes admin.UserListResponse
+	_ = json.NewDecoder(respFullName.Body).Decode(&fullNameRes)
+	respFullName.Body.Close()
+	if respFullName.StatusCode != http.StatusOK || fullNameRes.Total != 1 {
+		t.Fatalf("expected full name search to return 1 user, got status=%d total=%d", respFullName.StatusCode, fullNameRes.Total)
+	}
+
+	// Verify B-19 & B-20: invalid phone / future DOB / >72-byte password -> 400.
+	badUserReq := patientReq
+	badUserReq.IIN = "010101500888"
+	badUserReq.Phone = "not-a-phone"
+	respBadPhone := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, badUserReq)
+	respBadPhone.Body.Close()
+	if respBadPhone.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid phone, got %d", respBadPhone.StatusCode)
+	}
+	badUserReq.Phone = "+77018889900"
+	badUserReq.Password = string(make([]byte, 80))
+	respBadPw := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, badUserReq)
+	respBadPw.Body.Close()
+	if respBadPw.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on >72 byte password, got %d", respBadPw.StatusCode)
+	}
+	badUserReq.Password = "SecurePass123!"
+	badUserReq.PatientProfile.DateOfBirth = "2099-01-01"
+	respBadDOB := doReq(http.MethodPost, "/api/v1/admin/users", adminTok, badUserReq)
+	respBadDOB.Body.Close()
+	if respBadDOB.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on future DOB, got %d", respBadDOB.StatusCode)
 	}
 
 	// 5. Create & update medication -> 201 and 200.
@@ -250,6 +312,64 @@ func TestAdminUsersMedicationsAndAuditAPI(t *testing.T) {
 	_ = json.NewDecoder(respMedPatch.Body).Decode(&patchedMed)
 	if patchedMed.ATCCode != newATC {
 		t.Fatalf("expected updated atc_code %s, got %s", newATC, patchedMed.ATCCode)
+	}
+
+	// Verify B-26: duplicate INN -> 409; empty INN patch -> 400; too-long ATC -> 400.
+	respMedDup := doReq(http.MethodPost, "/api/v1/admin/medications", adminTok, admin.CreateMedicationRequest{
+		INNNameRU: "Лоратадин",
+		INNNameKZ: "Лоратадин",
+		INNNameEN: "loratadine",
+	})
+	respMedDup.Body.Close()
+	if respMedDup.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 on duplicate medication INN, got %d", respMedDup.StatusCode)
+	}
+	emptyName := ""
+	respEmptyMed := doReq(http.MethodPatch, "/api/v1/admin/medications/"+createdMed.ID.String(), adminTok, admin.UpdateMedicationRequest{
+		INNNameEN: &emptyName,
+	})
+	respEmptyMed.Body.Close()
+	if respEmptyMed.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on empty INN rename, got %d", respEmptyMed.StatusCode)
+	}
+	longATC := "A1234567890123456789012345"
+	respLongATC := doReq(http.MethodPatch, "/api/v1/admin/medications/"+createdMed.ID.String(), adminTok, admin.UpdateMedicationRequest{
+		ATCCode: &longATC,
+	})
+	respLongATC.Body.Close()
+	if respLongATC.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on >20 char atc_code, got %d", respLongATC.StatusCode)
+	}
+
+	// Verify B-27: update existing form, hide it, and add a new trade brand to it.
+	hide := false
+	newDose := 20.0
+	respFormPatch := doReq(http.MethodPatch, "/api/v1/admin/medications/"+createdMed.ID.String(), adminTok, admin.UpdateMedicationRequest{
+		UpdateForms: []admin.UpdateMedicationFormInput{
+			{
+				ID:          createdMed.Forms[0].ID,
+				DosageValue: &newDose,
+				IsActive:    &hide,
+				AddBrands: []admin.MedicationBrandInput{
+					{TradeName: "Кларитин", Manufacturer: "Bayer", Country: "Switzerland", RegNumber: "RK-LS-5-019999"},
+				},
+			},
+		},
+	})
+	var formPatched admin.MedicationDTO
+	_ = json.NewDecoder(respFormPatch.Body).Decode(&formPatched)
+	respFormPatch.Body.Close()
+	if respFormPatch.StatusCode != http.StatusOK || formPatched.Forms[0].DosageValue != 20 || formPatched.Forms[0].IsActive || len(formPatched.Forms[0].Brands) != 2 {
+		t.Fatalf("expected updated hidden form with 2 brands, got status=%d med=%+v", respFormPatch.StatusCode, formPatched)
+	}
+
+	// Verify B-29: audit payload for status update includes target iin.
+	respStatusAudit := doReq(http.MethodGet, "/api/v1/admin/audit-logs?action=admin:user_status_updated&limit=5", adminTok, nil)
+	var statusAudit admin.AuditLogListResponse
+	_ = json.NewDecoder(respStatusAudit.Body).Decode(&statusAudit)
+	respStatusAudit.Body.Close()
+	if respStatusAudit.StatusCode != http.StatusOK || len(statusAudit.Logs) == 0 || !bytes.Contains(statusAudit.Logs[0].Payload, []byte(createdUser.IIN)) {
+		t.Fatalf("expected target iin in status audit payload, got %+v", statusAudit.Logs)
 	}
 
 	// 6. Query audit logs and verify hash chain integrity via admin endpoints.

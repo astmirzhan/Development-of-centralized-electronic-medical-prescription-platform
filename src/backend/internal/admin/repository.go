@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/database"
 )
 
@@ -19,10 +21,11 @@ type Repository interface {
 	Pool() *pgxpool.Pool
 	WithTx(ctx context.Context, fn func(pgx.Tx) error) error
 	QueryAuditLogs(ctx context.Context, filter AuditLogFilter) (*AuditLogListResponse, error)
+	ListOrganizations(ctx context.Context, orgType string) (*OrganizationListResponse, error)
 	ListUsers(ctx context.Context, filter UserFilter) (*UserListResponse, error)
 	CreateUserTx(ctx context.Context, tx pgx.Tx, userID, adminID uuid.UUID, req CreateUserRequest, pwHash string) (*AdminUserDTO, error)
 	UpdateUserStatusTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, isActive bool) (*AdminUserDTO, error)
-	UpdateUserRolesTx(ctx context.Context, tx pgx.Tx, userID, adminID uuid.UUID, roles []string, verified bool) (*AdminUserDTO, error)
+	UpdateUserRolesTx(ctx context.Context, tx pgx.Tx, userID, adminID uuid.UUID, req UpdateUserRolesRequest, verified bool) (*AdminUserDTO, []string, error)
 	CreateMedicationTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID, req CreateMedicationRequest) (*MedicationDTO, error)
 	UpdateMedicationTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID, req UpdateMedicationRequest) (*MedicationDTO, error)
 }
@@ -131,7 +134,49 @@ func (r *PGRepository) QueryAuditLogs(ctx context.Context, filter AuditLogFilter
 	}, nil
 }
 
-// ListUsers returns paginated user accounts with their roles.
+// ListOrganizations lists clinic and/or pharmacy organizations for admin binding dropdowns (B-03).
+func (r *PGRepository) ListOrganizations(ctx context.Context, orgType string) (*OrganizationListResponse, error) {
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if orgType == "" {
+		rows, err = r.pool.Query(ctx, `
+			SELECT id, bin, name, org_type::text, address, COALESCE(phone, ''), COALESCE(license_number, ''), is_verified
+			FROM organizations
+			ORDER BY org_type ASC, name ASC
+		`)
+	} else {
+		rows, err = r.pool.Query(ctx, `
+			SELECT id, bin, name, org_type::text, address, COALESCE(phone, ''), COALESCE(license_number, ''), is_verified
+			FROM organizations
+			WHERE org_type::text = $1
+			ORDER BY name ASC
+		`, orgType)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list organizations: %w", err)
+	}
+	defer rows.Close()
+
+	orgs := make([]OrganizationDTO, 0)
+	for rows.Next() {
+		var o OrganizationDTO
+		if err := rows.Scan(&o.ID, &o.BIN, &o.Name, &o.OrgType, &o.Address, &o.Phone, &o.LicenseNumber, &o.IsVerified); err != nil {
+			return nil, fmt.Errorf("scan organization: %w", err)
+		}
+		orgs = append(orgs, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate organizations: %w", err)
+	}
+	return &OrganizationListResponse{
+		Total:         len(orgs),
+		Organizations: orgs,
+	}, nil
+}
+
+// ListUsers returns paginated user accounts with their roles and clinician metadata (B-09, B-18).
 func (r *PGRepository) ListUsers(ctx context.Context, filter UserFilter) (*UserListResponse, error) {
 	where := make([]string, 0, 2)
 	args := make([]any, 0, 4)
@@ -150,7 +195,16 @@ func (r *PGRepository) ListUsers(ctx context.Context, filter UserFilter) (*UserL
 	if filter.Query != "" {
 		pat := "%" + filter.Query + "%"
 		ph := nextArg(pat)
-		where = append(where, `(u.iin ILIKE `+ph+` OR u.first_name ILIKE `+ph+` OR u.last_name ILIKE `+ph+` OR u.phone ILIKE `+ph+` OR COALESCE(u.email, '') ILIKE `+ph+`)`)
+		where = append(where, `(
+			u.iin ILIKE `+ph+`
+			OR u.first_name ILIKE `+ph+`
+			OR u.last_name ILIKE `+ph+`
+			OR COALESCE(u.middle_name, '') ILIKE `+ph+`
+			OR CONCAT_WS(' ', u.last_name, u.first_name, NULLIF(u.middle_name, '')) ILIKE `+ph+`
+			OR CONCAT_WS(' ', u.first_name, u.last_name, NULLIF(u.middle_name, '')) ILIKE `+ph+`
+			OR u.phone ILIKE `+ph+`
+			OR COALESCE(u.email, '') ILIKE `+ph+`
+		)`)
 	}
 
 	whereClause := ""
@@ -176,8 +230,22 @@ func (r *PGRepository) ListUsers(ctx context.Context, filter UserFilter) (*UserL
 		            JOIN roles ro ON ro.id = ur.role_id
 		            WHERE ur.user_id = u.id),
 		           ARRAY[]::text[]
-		       )
+		       ),
+		       COALESCE(pp.pharmacy_id, dc.clinic_id),
+		       COALESCE(org.name, ''),
+		       COALESCE(dp.license_number, ''),
+		       COALESCE(dp.specialization, ''),
+		       COALESCE(pp.specialist_cert_number, '')
 		FROM users u
+		LEFT JOIN doctor_profiles dp ON dp.user_id = u.id
+		LEFT JOIN LATERAL (
+			SELECT clinic_id FROM doctor_clinics
+			WHERE doctor_id = u.id
+			ORDER BY is_primary DESC, created_at ASC
+			LIMIT 1
+		) dc ON true
+		LEFT JOIN pharmacist_profiles pp ON pp.user_id = u.id
+		LEFT JOIN organizations org ON org.id = COALESCE(pp.pharmacy_id, dc.clinic_id)
 		`+whereClause+`
 		ORDER BY u.created_at DESC, u.iin ASC
 		LIMIT `+limitPH+` OFFSET `+offsetPH, args...)
@@ -194,6 +262,8 @@ func (r *PGRepository) ListUsers(ctx context.Context, filter UserFilter) (*UserL
 			&u.FirstName, &u.LastName, &u.MiddleName,
 			&u.IsActive, &u.CreatedAt, &u.UpdatedAt,
 			&u.Roles,
+			&u.OrganizationID, &u.OrganizationName,
+			&u.LicenseNumber, &u.Specialization, &u.SpecialistCertNumber,
 		); err != nil {
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
@@ -232,34 +302,72 @@ func (r *PGRepository) CreateUserTx(ctx context.Context, tx pgx.Tx, userID, admi
 	if err := assignRolesTx(ctx, tx, userID, adminID, req.Roles, true); err != nil {
 		return nil, err
 	}
-	if err := insertProfilesTx(ctx, tx, userID, req); err != nil {
+	if err := insertProfilesTx(ctx, tx, userID, req.DoctorProfile, req.PharmacistProfile, req.PatientProfile); err != nil {
 		return nil, err
 	}
 	return loadAdminUserTx(ctx, tx, userID)
 }
 
-func insertProfilesTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, req CreateUserRequest) error {
-	if p := req.DoctorProfile; p != nil {
+func insertProfilesTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, doc *DoctorProfileInput, pharm *PharmacistProfileInput, pat *PatientProfileInput) error {
+	if doc != nil {
+		var orgExists bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1 AND org_type = 'clinic')
+		`, doc.ClinicID).Scan(&orgExists); err != nil {
+			return fmt.Errorf("verify clinic organization: %w", err)
+		}
+		if !orgExists {
+			return ErrInvalidAdminInput
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO doctor_profiles (user_id, license_number, specialization, is_verified)
 			VALUES ($1, $2, $3, true)
-		`, userID, p.LicenseNumber, p.Specialization); err != nil {
+			ON CONFLICT (user_id) DO UPDATE
+			SET license_number = EXCLUDED.license_number,
+			    specialization = EXCLUDED.specialization,
+			    is_verified = true
+		`, userID, doc.LicenseNumber, doc.Specialization); err != nil {
 			return profileInsertError("doctor", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO doctor_clinics (doctor_id, clinic_id, is_primary)
+			VALUES ($1, $2, true)
+			ON CONFLICT (doctor_id, clinic_id) DO UPDATE SET is_primary = true
+		`, userID, doc.ClinicID); err != nil {
+			return profileInsertError("doctor_clinic", err)
+		}
 	}
-	if p := req.PharmacistProfile; p != nil {
+	if pharm != nil {
+		var orgExists bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1 AND org_type = 'pharmacy')
+		`, pharm.PharmacyID).Scan(&orgExists); err != nil {
+			return fmt.Errorf("verify pharmacy organization: %w", err)
+		}
+		if !orgExists {
+			return ErrInvalidAdminInput
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO pharmacist_profiles (user_id, pharmacy_id, specialist_cert_number, is_verified)
 			VALUES ($1, $2, $3, true)
-		`, userID, p.PharmacyID, p.SpecialistCertNumber); err != nil {
+			ON CONFLICT (user_id) DO UPDATE
+			SET pharmacy_id = EXCLUDED.pharmacy_id,
+			    specialist_cert_number = EXCLUDED.specialist_cert_number,
+			    is_verified = true
+		`, userID, pharm.PharmacyID, pharm.SpecialistCertNumber); err != nil {
 			return profileInsertError("pharmacist", err)
 		}
 	}
-	if p := req.PatientProfile; p != nil {
+	if pat != nil {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO patient_profiles (user_id, date_of_birth, gender, blood_group, emergency_contact)
 			VALUES ($1, $2::date, $3, $4, $5)
-		`, userID, p.DateOfBirth, p.Gender, nullStr(p.BloodGroup), nullStr(p.EmergencyContact)); err != nil {
+			ON CONFLICT (user_id) DO UPDATE
+			SET date_of_birth = EXCLUDED.date_of_birth,
+			    gender = EXCLUDED.gender,
+			    blood_group = EXCLUDED.blood_group,
+			    emergency_contact = EXCLUDED.emergency_contact
+		`, userID, pat.DateOfBirth, pat.Gender, nullStr(pat.BloodGroup), nullStr(pat.EmergencyContact)); err != nil {
 			return profileInsertError("patient", err)
 		}
 	}
@@ -280,7 +388,31 @@ func profileInsertError(kind string, err error) error {
 }
 
 // UpdateUserStatusTx updates users.is_active and revokes active refresh tokens on deactivation.
+// Refuses to deactivate the last active administrator (B-24).
 func (r *PGRepository) UpdateUserStatusTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, isActive bool) (*AdminUserDTO, error) {
+	if !isActive {
+		var isTargetActiveAdmin bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM users u
+				JOIN user_roles ur ON ur.user_id = u.id
+				JOIN roles ro ON ro.id = ur.role_id
+				WHERE u.id = $1 AND u.is_active = true AND ro.name = 'admin' AND ur.is_verified = true
+			)
+		`, userID).Scan(&isTargetActiveAdmin); err != nil {
+			return nil, fmt.Errorf("check target admin status: %w", err)
+		}
+		if isTargetActiveAdmin {
+			activeAdmins, err := countActiveAdminsTx(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			if activeAdmins <= 1 {
+				return nil, ErrLastActiveAdmin
+			}
+		}
+	}
+
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET is_active = $2, updated_at = NOW() WHERE id = $1
 	`, userID, isActive)
@@ -301,26 +433,107 @@ func (r *PGRepository) UpdateUserStatusTx(ctx context.Context, tx pgx.Tx, userID
 	return loadAdminUserTx(ctx, tx, userID)
 }
 
-// UpdateUserRolesTx replaces a user's roles atomically inside tx.
-func (r *PGRepository) UpdateUserRolesTx(ctx context.Context, tx pgx.Tx, userID, adminID uuid.UUID, roles []string, verified bool) (*AdminUserDTO, error) {
+func countActiveAdminsTx(ctx context.Context, tx pgx.Tx) (int, error) {
+	var count int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(DISTINCT u.id)
+		FROM users u
+		JOIN user_roles ur ON ur.user_id = u.id
+		JOIN roles ro ON ro.id = ur.role_id
+		WHERE u.is_active = true AND ro.name = 'admin' AND ur.is_verified = true
+	`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count active admins: %w", err)
+	}
+	return count, nil
+}
+
+// UpdateUserRolesTx replaces a user's roles atomically inside tx, enforcing role profiles (B-23)
+// and protecting the last active administrator (B-24). Returns updated user and previous roles (B-29).
+func (r *PGRepository) UpdateUserRolesTx(ctx context.Context, tx pgx.Tx, userID, adminID uuid.UUID, req UpdateUserRolesRequest, verified bool) (*AdminUserDTO, []string, error) {
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {
-		return nil, fmt.Errorf("check user exists: %w", err)
+		return nil, nil, fmt.Errorf("check user exists: %w", err)
 	}
 	if !exists {
-		return nil, ErrUserNotFound
+		return nil, nil, ErrUserNotFound
+	}
+
+	var prevRoles []string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(
+			(SELECT ARRAY_AGG(ro.name ORDER BY ro.name)
+			 FROM user_roles ur
+			 JOIN roles ro ON ro.id = ur.role_id
+			 WHERE ur.user_id = $1),
+			ARRAY[]::text[]
+		)
+	`, userID).Scan(&prevRoles); err != nil {
+		return nil, nil, fmt.Errorf("load previous roles: %w", err)
+	}
+
+	if slices.Contains(prevRoles, auth.RoleAdmin) && (!slices.Contains(req.Roles, auth.RoleAdmin) || !verified) {
+		activeAdmins, err := countActiveAdminsTx(ctx, tx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if activeAdmins <= 1 {
+			return nil, nil, ErrLastActiveAdmin
+		}
+	}
+
+	if err := insertProfilesTx(ctx, tx, userID, req.DoctorProfile, req.PharmacistProfile, req.PatientProfile); err != nil {
+		return nil, nil, err
+	}
+
+	// Verify required role profiles exist for all assigned roles (B-23).
+	if slices.Contains(req.Roles, auth.RoleDoctor) {
+		var ok bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM doctor_profiles dp
+				JOIN doctor_clinics dc ON dc.doctor_id = dp.user_id
+				WHERE dp.user_id = $1
+			)
+		`, userID).Scan(&ok); err != nil {
+			return nil, nil, fmt.Errorf("check doctor profile: %w", err)
+		}
+		if !ok {
+			return nil, nil, ErrInvalidAdminInput
+		}
+	}
+	if slices.Contains(req.Roles, auth.RolePharmacist) {
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pharmacist_profiles WHERE user_id = $1)`, userID).Scan(&ok); err != nil {
+			return nil, nil, fmt.Errorf("check pharmacist profile: %w", err)
+		}
+		if !ok {
+			return nil, nil, ErrInvalidAdminInput
+		}
+	}
+	if slices.Contains(req.Roles, auth.RolePatient) {
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM patient_profiles WHERE user_id = $1)`, userID).Scan(&ok); err != nil {
+			return nil, nil, fmt.Errorf("check patient profile: %w", err)
+		}
+		if !ok {
+			return nil, nil, ErrInvalidAdminInput
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `DELETE FROM user_roles WHERE user_id = $1`, userID); err != nil {
-		return nil, fmt.Errorf("clear user roles: %w", err)
+		return nil, nil, fmt.Errorf("clear user roles: %w", err)
 	}
-	if err := assignRolesTx(ctx, tx, userID, adminID, roles, verified); err != nil {
-		return nil, err
+	if err := assignRolesTx(ctx, tx, userID, adminID, req.Roles, verified); err != nil {
+		return nil, nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE users SET updated_at = NOW() WHERE id = $1`, userID); err != nil {
-		return nil, fmt.Errorf("touch user updated_at: %w", err)
+		return nil, nil, fmt.Errorf("touch user updated_at: %w", err)
 	}
-	return loadAdminUserTx(ctx, tx, userID)
+	u, err := loadAdminUserTx(ctx, tx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return u, prevRoles, nil
 }
 
 func assignRolesTx(ctx context.Context, tx pgx.Tx, userID, adminID uuid.UUID, roles []string, verified bool) error {
@@ -359,14 +572,30 @@ func loadAdminUserTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (*AdminUs
 		            JOIN roles ro ON ro.id = ur.role_id
 		            WHERE ur.user_id = u.id),
 		           ARRAY[]::text[]
-		       )
+		       ),
+		       COALESCE(pp.pharmacy_id, dc.clinic_id),
+		       COALESCE(org.name, ''),
+		       COALESCE(dp.license_number, ''),
+		       COALESCE(dp.specialization, ''),
+		       COALESCE(pp.specialist_cert_number, '')
 		FROM users u
+		LEFT JOIN doctor_profiles dp ON dp.user_id = u.id
+		LEFT JOIN LATERAL (
+			SELECT clinic_id FROM doctor_clinics
+			WHERE doctor_id = u.id
+			ORDER BY is_primary DESC, created_at ASC
+			LIMIT 1
+		) dc ON true
+		LEFT JOIN pharmacist_profiles pp ON pp.user_id = u.id
+		LEFT JOIN organizations org ON org.id = COALESCE(pp.pharmacy_id, dc.clinic_id)
 		WHERE u.id = $1
 	`, userID).Scan(
 		&u.ID, &u.IIN, &u.Phone, &u.Email,
 		&u.FirstName, &u.LastName, &u.MiddleName,
 		&u.IsActive, &u.CreatedAt, &u.UpdatedAt,
 		&u.Roles,
+		&u.OrganizationID, &u.OrganizationName,
+		&u.LicenseNumber, &u.Specialization, &u.SpecialistCertNumber,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -384,9 +613,13 @@ func (r *PGRepository) CreateMedicationTx(ctx context.Context, tx pgx.Tx, medID 
 		rxReq = *req.IsPrescriptionRequired
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO medicines (id, inn_name_ru, inn_name_kz, inn_name_en, atc_code, is_prescription_required, is_antibiotic, is_narcotic)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO medicines (id, inn_name_ru, inn_name_kz, inn_name_en, atc_code, is_prescription_required, is_antibiotic, is_narcotic, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
 	`, medID, req.INNNameRU, req.INNNameKZ, req.INNNameEN, nullStr(req.ATCCode), rxReq, req.IsAntibiotic, req.IsNarcotic); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrDuplicateMedication
+		}
 		return nil, fmt.Errorf("insert medicine: %w", err)
 	}
 
@@ -396,9 +629,41 @@ func (r *PGRepository) CreateMedicationTx(ctx context.Context, tx pgx.Tx, medID 
 	return loadMedicationTx(ctx, tx, medID)
 }
 
-// UpdateMedicationTx updates INN medicine metadata and optionally appends forms/brands.
+// UpdateMedicationTx updates INN medicine metadata, locks INN renaming when referenced by signed prescriptions (B-25),
+// and supports editing/hiding existing forms and adding brands to them (B-27).
 func (r *PGRepository) UpdateMedicationTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID, req UpdateMedicationRequest) (*MedicationDTO, error) {
-	tag, err := tx.Exec(ctx, `
+	var curRU, curKZ, curEN string
+	if err := tx.QueryRow(ctx, `
+		SELECT inn_name_ru, inn_name_kz, inn_name_en FROM medicines WHERE id = $1 FOR UPDATE
+	`, medID).Scan(&curRU, &curKZ, &curEN); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrMedicationNotFound
+		}
+		return nil, fmt.Errorf("lock medicine: %w", err)
+	}
+
+	renamingINN := (req.INNNameRU != nil && *req.INNNameRU != curRU) ||
+		(req.INNNameKZ != nil && *req.INNNameKZ != curKZ) ||
+		(req.INNNameEN != nil && *req.INNNameEN != curEN)
+	if renamingINN {
+		var referenced bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM prescription_items pi
+				JOIN medicine_forms mf ON mf.id = pi.medicine_form_id
+				JOIN prescriptions p ON p.id = pi.prescription_id
+				WHERE mf.medicine_id = $1 AND p.status <> 'draft'
+			)
+		`, medID).Scan(&referenced); err != nil {
+			return nil, fmt.Errorf("check medicine references: %w", err)
+		}
+		if referenced {
+			return nil, ErrMedicationReferenced
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
 		UPDATE medicines
 		SET inn_name_ru = COALESCE($2, inn_name_ru),
 		    inn_name_kz = COALESCE($3, inn_name_kz),
@@ -406,28 +671,61 @@ func (r *PGRepository) UpdateMedicationTx(ctx context.Context, tx pgx.Tx, medID 
 		    atc_code = COALESCE($5, atc_code),
 		    is_prescription_required = COALESCE($6, is_prescription_required),
 		    is_antibiotic = COALESCE($7, is_antibiotic),
-		    is_narcotic = COALESCE($8, is_narcotic)
+		    is_narcotic = COALESCE($8, is_narcotic),
+		    is_active = COALESCE($9, is_active)
 		WHERE id = $1
-	`, medID, req.INNNameRU, req.INNNameKZ, req.INNNameEN, req.ATCCode, req.IsPrescriptionRequired, req.IsAntibiotic, req.IsNarcotic)
-	if err != nil {
+	`, medID, req.INNNameRU, req.INNNameKZ, req.INNNameEN, req.ATCCode, req.IsPrescriptionRequired, req.IsAntibiotic, req.IsNarcotic, req.IsActive); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrDuplicateMedication
+		}
 		return nil, fmt.Errorf("update medicine: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return nil, ErrMedicationNotFound
 	}
 
 	if err := insertMedicationFormsTx(ctx, tx, medID, req.AddForms); err != nil {
 		return nil, err
 	}
+	if err := updateMedicationFormsTx(ctx, tx, medID, req.UpdateForms); err != nil {
+		return nil, err
+	}
 	return loadMedicationTx(ctx, tx, medID)
+}
+
+func updateMedicationFormsTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID, forms []UpdateMedicationFormInput) error {
+	for _, f := range forms {
+		tag, err := tx.Exec(ctx, `
+			UPDATE medicine_forms
+			SET form_type = COALESCE($3, form_type),
+			    dosage_value = COALESCE($4, dosage_value),
+			    dosage_unit = COALESCE($5, dosage_unit),
+			    package_quantity = COALESCE($6, package_quantity),
+			    is_active = COALESCE($7, is_active)
+			WHERE id = $1 AND medicine_id = $2
+		`, f.ID, medID, f.FormType, f.DosageValue, f.DosageUnit, f.PackageQuantity, f.IsActive)
+		if err != nil {
+			return fmt.Errorf("update medicine form: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrMedicationFormNotFound
+		}
+		for _, b := range f.AddBrands {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO medicine_brands (id, medicine_form_id, trade_name, manufacturer, country, reg_number)
+				VALUES ($1, $2, $3, $4, $5, $6)
+			`, uuid.New(), f.ID, b.TradeName, b.Manufacturer, b.Country, b.RegNumber); err != nil {
+				return fmt.Errorf("insert medicine brand: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 func insertMedicationFormsTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID, forms []MedicationFormInput) error {
 	for _, f := range forms {
 		formID := uuid.New()
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO medicine_forms (id, medicine_id, form_type, dosage_value, dosage_unit, package_quantity)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO medicine_forms (id, medicine_id, form_type, dosage_value, dosage_unit, package_quantity, is_active)
+			VALUES ($1, $2, $3, $4, $5, $6, true)
 		`, formID, medID, f.FormType, f.DosageValue, f.DosageUnit, f.PackageQuantity); err != nil {
 			return fmt.Errorf("insert medicine form: %w", err)
 		}
@@ -447,12 +745,12 @@ func loadMedicationTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID) (*Medicat
 	var m MedicationDTO
 	err := tx.QueryRow(ctx, `
 		SELECT id, inn_name_ru, inn_name_kz, inn_name_en, COALESCE(atc_code, ''),
-		       is_prescription_required, is_antibiotic, is_narcotic, created_at
+		       is_prescription_required, is_antibiotic, is_narcotic, is_active, created_at
 		FROM medicines
 		WHERE id = $1
 	`, medID).Scan(
 		&m.ID, &m.INNNameRU, &m.INNNameKZ, &m.INNNameEN, &m.ATCCode,
-		&m.IsPrescriptionRequired, &m.IsAntibiotic, &m.IsNarcotic, &m.CreatedAt,
+		&m.IsPrescriptionRequired, &m.IsAntibiotic, &m.IsNarcotic, &m.IsActive, &m.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -462,7 +760,7 @@ func loadMedicationTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID) (*Medicat
 	}
 
 	formRows, err := tx.Query(ctx, `
-		SELECT id, form_type, dosage_value::float8, dosage_unit, package_quantity
+		SELECT id, form_type, dosage_value::float8, dosage_unit, package_quantity, is_active
 		FROM medicine_forms
 		WHERE medicine_id = $1
 		ORDER BY form_type ASC, dosage_value ASC
@@ -477,7 +775,7 @@ func loadMedicationTx(ctx context.Context, tx pgx.Tx, medID uuid.UUID) (*Medicat
 	formIdx := make(map[uuid.UUID]int)
 	for formRows.Next() {
 		var f MedicationFormDTO
-		if err := formRows.Scan(&f.ID, &f.FormType, &f.DosageValue, &f.DosageUnit, &f.PackageQuantity); err != nil {
+		if err := formRows.Scan(&f.ID, &f.FormType, &f.DosageValue, &f.DosageUnit, &f.PackageQuantity, &f.IsActive); err != nil {
 			return nil, fmt.Errorf("scan form: %w", err)
 		}
 		f.Brands = []MedicationBrandDTO{}

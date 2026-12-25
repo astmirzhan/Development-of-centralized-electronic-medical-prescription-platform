@@ -28,6 +28,7 @@ type MedicationForm struct {
 	DosageValue     float64           `json:"dosage_value"`
 	DosageUnit      string            `json:"dosage_unit"`
 	PackageQuantity int               `json:"package_quantity"`
+	IsActive        bool              `json:"is_active"`
 	Brands          []MedicationBrand `json:"brands"`
 }
 
@@ -41,5 +42,6 @@ type Medication struct {
 	IsPrescriptionRequired bool             `json:"is_prescription_required"`
 	IsAntibiotic           bool             `json:"is_antibiotic"`
 	IsNarcotic             bool             `json:"is_narcotic"`
+	IsActive               bool             `json:"is_active"`
 	Forms                  []MedicationForm `json:"forms"`
 }

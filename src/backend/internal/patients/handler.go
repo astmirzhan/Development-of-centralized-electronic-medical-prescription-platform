@@ -1,6 +1,7 @@
 package patients
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -8,10 +9,16 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/xjam-byte/erx-platform/backend/internal/audit"
 	"github.com/xjam-byte/erx-platform/backend/internal/auth"
 	"github.com/xjam-byte/erx-platform/backend/internal/httpserver"
 )
+
+// DoctorVerifier checks whether an authenticated doctor holds a verified profile and clinic link.
+type DoctorVerifier interface {
+	IsVerifiedDoctor(ctx context.Context, doctorID uuid.UUID) (bool, error)
+}
 
 var allowedPrescriptionStatuses = map[string]struct{}{
 	"":                    {},
@@ -25,9 +32,15 @@ var allowedPrescriptionStatuses = map[string]struct{}{
 
 // Handler exposes HTTP endpoints for patient profile and history lookup.
 type Handler struct {
-	repo        Repository
-	auditLogger *audit.PGLogger
-	logger      *slog.Logger
+	repo           Repository
+	doctorVerifier DoctorVerifier
+	auditLogger    *audit.PGLogger
+	logger         *slog.Logger
+}
+
+// SetDoctorVerifier attaches a verifier ensuring non-admin doctors have a verified profile and clinic.
+func (h *Handler) SetDoctorVerifier(v DoctorVerifier) {
+	h.doctorVerifier = v
 }
 
 // NewHandler creates a patients HTTP handler.
@@ -51,6 +64,15 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 
 // GetByIIN handles GET /api/v1/patients/{iin}.
 func (h *Handler) GetByIIN(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.ActorFromContext(r.Context())
+	if !ok {
+		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+	if !h.ensureVerifiedDoctor(w, r, actor) {
+		return
+	}
+
 	iin := strings.TrimSpace(chi.URLParam(r, "iin"))
 	if !auth.IsValidIIN(iin) {
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_IIN", "IIN must be exactly 12 digits")
@@ -68,11 +90,34 @@ func (h *Handler) GetByIIN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.auditLogger != nil {
+		actorID := actor.UserID
+		patientID := profile.ID
+		_ = h.auditLogger.Record(r.Context(), nil, audit.Entry{
+			ActorID:    &actorID,
+			Action:     "patient:viewed",
+			EntityType: "patient",
+			EntityID:   &patientID,
+			Payload:    map[string]any{"patient_iin": profile.IIN},
+			IPAddress:  auth.ClientIP(r),
+			UserAgent:  r.UserAgent(),
+		})
+	}
+
 	httpserver.JSON(w, http.StatusOK, profile)
 }
 
 // ListPrescriptions handles GET /api/v1/patients/{iin}/prescriptions.
 func (h *Handler) ListPrescriptions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.ActorFromContext(r.Context())
+	if !ok {
+		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+	if !h.ensureVerifiedDoctor(w, r, actor) {
+		return
+	}
+
 	iin := strings.TrimSpace(chi.URLParam(r, "iin"))
 	if !auth.IsValidIIN(iin) {
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_IIN", "IIN must be exactly 12 digits")
@@ -108,6 +153,22 @@ func (h *Handler) ListPrescriptions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpserver.JSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) ensureVerifiedDoctor(w http.ResponseWriter, r *http.Request, actor auth.ActorContext) bool {
+	if actor.HasRole(auth.RoleDoctor) && !actor.HasRole(auth.RoleAdmin) && h.doctorVerifier != nil {
+		verified, err := h.doctorVerifier.IsVerifiedDoctor(r.Context(), actor.UserID)
+		if err != nil {
+			h.logger.Error("doctor verification check failed", "actor_id", actor.UserID, "error", err)
+			httpserver.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to verify doctor clinical access")
+			return false
+		}
+		if !verified {
+			httpserver.Error(w, http.StatusForbidden, "FORBIDDEN", "doctor profile or clinic is not verified")
+			return false
+		}
+	}
+	return true
 }
 
 func parseNonNegInt(raw string, def int) (int, bool) {

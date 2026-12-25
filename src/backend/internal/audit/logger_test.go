@@ -26,4 +26,16 @@ func TestComputeRecordHashMicrosecondPrecision(t *testing.T) {
 	if h1 != h2 {
 		t.Fatalf("expected identical hash across nanosecond and PostgreSQL microsecond truncation: %s != %s", h1, h2)
 	}
+
+	ipTampered := entry
+	ipTampered.IPAddress = "10.0.0.99"
+	if ComputeRecordHash("prevhash", ipTampered, payload, pgMicros) == h2 {
+		t.Fatal("expected IPAddress change to alter audit record hash")
+	}
+
+	uaTampered := entry
+	uaTampered.UserAgent = "SpoofedAgent/1.0"
+	if ComputeRecordHash("prevhash", uaTampered, payload, pgMicros) == h2 {
+		t.Fatal("expected UserAgent change to alter audit record hash")
+	}
 }

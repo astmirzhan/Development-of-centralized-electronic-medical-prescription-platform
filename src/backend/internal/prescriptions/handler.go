@@ -261,9 +261,15 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, err error) {
+	var cdsErr *CDSBlockedError
 	switch {
+	case errors.As(err, &cdsErr):
+		httpserver.ErrorWithDetails(w, http.StatusUnprocessableEntity, "CDS_BLOCKED", err.Error(), map[string]any{
+			"cds_result": cdsErr.Result,
+		})
 	case errors.Is(err, ErrInvalidSigningRequest),
 		errors.Is(err, ErrInvalidCreateRequest),
+		errors.Is(err, ErrCancellationReasonRequired),
 		errors.Is(err, ErrDiagnosisNotFound),
 		errors.Is(err, ErrMedicineFormNotFound):
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_PRESCRIPTION_REQUEST", err.Error())
@@ -275,7 +281,8 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 		errors.Is(err, ErrPatientNotFound):
 		httpserver.Error(w, http.StatusNotFound, "PRESCRIPTION_NOT_FOUND", err.Error())
 	case errors.Is(err, ErrInvalidStatusTransition),
-		errors.Is(err, ErrCannotCancelStatus):
+		errors.Is(err, ErrCannotCancelStatus),
+		errors.Is(err, ErrPrescriptionExpired):
 		httpserver.Error(w, http.StatusConflict, "INVALID_PRESCRIPTION_STATUS", err.Error())
 	case errors.Is(err, pki.ErrInvalidSignature),
 		errors.Is(err, pki.ErrCertificateRevoked),

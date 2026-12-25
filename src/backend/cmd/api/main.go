@@ -85,13 +85,40 @@ func main() {
 	cdsService := cds.NewService(cdsRepo, logger)
 	cdsHandler := cds.NewHandlerWithVerifier(cdsService, cdsRepo, logger)
 	cdsHandler.SetAuditLogger(auditLogger)
+	patientHandler.SetDoctorVerifier(cdsRepo)
 
 	rxRepo := prescriptions.NewPGRepository(pool)
 	sigRepo := pki.NewPGRepository()
 	rxService := prescriptions.NewService(rxRepo, rxRepo, sigRepo, pkiVerifier, auditLogger, logger)
+	rxService.SetCDSEngine(cdsService)
+	rxLifecycle := prescriptions.NewLifecycleService(rxRepo, auditLogger, logger)
+	rxLifecycle.SetCDSEngine(cdsService)
 	rxHandler := prescriptions.NewHandler(rxService, logger)
 	rxHandler.SetAuditLogger(auditLogger)
-	rxHandler.SetLifecycleService(prescriptions.NewLifecycleService(rxRepo, auditLogger, logger))
+	rxHandler.SetLifecycleService(rxLifecycle)
+
+	// Background expiration job (B-06): transition overdue active/partially_dispensed prescriptions hourly.
+	go func() {
+		if count, err := rxRepo.ExpireOverdue(rootCtx); err != nil && rootCtx.Err() == nil {
+			logger.Warn("startup prescription expiry job failed", "error", err)
+		} else if count > 0 {
+			logger.Info("expired overdue prescriptions on startup", "count", count)
+		}
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-rootCtx.Done():
+				return
+			case <-ticker.C:
+				if count, err := rxRepo.ExpireOverdue(rootCtx); err != nil && rootCtx.Err() == nil {
+					logger.Warn("hourly prescription expiry job failed", "error", err)
+				} else if count > 0 {
+					logger.Info("expired overdue prescriptions", "count", count)
+				}
+			}
+		}
+	}()
 
 	qrRepo := qr.NewPGRepository(pool)
 	qrService := qr.NewService(qrRepo, cfg.QRTokenRotation, cfg.QRTokenAcceptWindow)
@@ -110,7 +137,7 @@ func main() {
 		Logger:             logger,
 		DB:                 poolPinger{pool: pool},
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
-		AuthMiddleware:     auth.RequireAuth(cfg.JWTSigningKey),
+		AuthMiddleware:     auth.RequireAuthWithChecker(cfg.JWTSigningKey, authRepo),
 		RegisterRootRoutes: httpserver.RegisterDocsRootRoutes,
 		RegisterPublicRoutes: func(r chi.Router) {
 			httpserver.RegisterDocsPublicRoutes(r)

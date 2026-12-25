@@ -20,9 +20,11 @@ var (
 
 // PrescriptionDetails carries all immutable fields required for canonicalization and signing.
 type PrescriptionDetails struct {
-	Input    PrescriptionInput
-	DoctorID uuid.UUID
-	Status   string
+	Input       PrescriptionInput
+	DoctorID    uuid.UUID
+	PatientID   uuid.UUID
+	DiagnosisID int
+	Status      string
 }
 
 // TxRunner runs a callback inside a PostgreSQL transaction.
@@ -109,6 +111,8 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 			p.id,
 			p.prescription_number,
 			p.doctor_id,
+			p.patient_id,
+			p.diagnosis_id,
 			doc.iin,
 			org.bin,
 			pat.iin,
@@ -116,7 +120,8 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 			p.status::text,
 			p.valid_until,
 			p.created_at,
-			COALESCE(p.notes, '')
+			COALESCE(p.notes, ''),
+			COALESCE(p.justification, '')
 		FROM prescriptions p
 		JOIN users doc ON doc.id = p.doctor_id
 		JOIN organizations org ON org.id = p.clinic_id
@@ -126,6 +131,8 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 		&details.Input.PrescriptionID,
 		&details.Input.PrescriptionNumber,
 		&details.DoctorID,
+		&details.PatientID,
+		&details.DiagnosisID,
 		&details.Input.DoctorIIN,
 		&details.Input.ClinicBIN,
 		&details.Input.PatientIIN,
@@ -134,6 +141,7 @@ func loadPrescriptionDetails(ctx context.Context, q rowQuerier, prescriptionID u
 		&details.Input.ValidUntil,
 		&details.Input.CreatedAt,
 		&details.Input.Notes,
+		&details.Input.Justification,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

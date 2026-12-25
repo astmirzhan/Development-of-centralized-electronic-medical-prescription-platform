@@ -40,6 +40,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		admin.Use(auth.RequireRoles(h.auditLogger, auth.RoleAdmin))
 		admin.Get("/admin/audit-logs", h.QueryAuditLogs)
 		admin.Get("/admin/audit-logs/verify", h.VerifyAuditChain)
+		admin.Get("/admin/organizations", h.ListOrganizations)
 		admin.Get("/admin/users", h.ListUsers)
 		admin.Post("/admin/users", h.CreateUser)
 		admin.Patch("/admin/users/{id}/status", h.UpdateUserStatus)
@@ -100,6 +101,16 @@ func (h *Handler) VerifyAuditChain(w http.ResponseWriter, r *http.Request) {
 	res, err := h.service.VerifyAuditChain(r.Context())
 	if err != nil {
 		h.writeError(w, "verify_audit_chain", err)
+		return
+	}
+	httpserver.JSON(w, http.StatusOK, res)
+}
+
+// ListOrganizations handles GET /api/v1/admin/organizations.
+func (h *Handler) ListOrganizations(w http.ResponseWriter, r *http.Request) {
+	res, err := h.service.ListOrganizations(r.Context(), r.URL.Query().Get("type"))
+	if err != nil {
+		h.writeError(w, "list_organizations", err)
 		return
 	}
 	httpserver.JSON(w, http.StatusOK, res)
@@ -255,7 +266,16 @@ func (h *Handler) writeError(w http.ResponseWriter, op string, err error) {
 		httpserver.Error(w, http.StatusBadRequest, "INVALID_ADMIN_REQUEST", err.Error())
 	case errors.Is(err, ErrDuplicateUser):
 		httpserver.Error(w, http.StatusConflict, "DUPLICATE_USER", err.Error())
-	case errors.Is(err, ErrUserNotFound), errors.Is(err, ErrMedicationNotFound):
+	case errors.Is(err, ErrDuplicateMedication):
+		httpserver.Error(w, http.StatusConflict, "DUPLICATE_MEDICATION", err.Error())
+	case errors.Is(err, ErrMedicationReferenced):
+		httpserver.Error(w, http.StatusConflict, "MEDICATION_REFERENCED", err.Error())
+	case errors.Is(err, ErrLastActiveAdmin):
+		httpserver.Error(w, http.StatusConflict, "LAST_ACTIVE_ADMIN", err.Error())
+	case errors.Is(err, ErrUserNotFound),
+		errors.Is(err, ErrMedicationNotFound),
+		errors.Is(err, ErrMedicationFormNotFound),
+		errors.Is(err, ErrOrganizationNotFound):
 		httpserver.Error(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 	default:
 		h.logger.Error("admin handler error", "op", op, "error", err)

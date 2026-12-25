@@ -67,7 +67,36 @@ func TestAuditRecordAndVerifyChainPG16(t *testing.T) {
 		t.Fatalf("expected valid 3-record chain, got %#v", res)
 	}
 
-	// 5. Simulate tampering on row 2 and verify VerifyChain detects it.
+	// 5. Immutability trigger blocks direct UPDATE and DELETE on audit_logs.
+	if _, err := pool.Exec(ctx, `UPDATE audit_logs SET payload = '{"number":"TAMPERED"}'::jsonb WHERE id = 2`); err == nil {
+		t.Fatal("expected immutability trigger to reject UPDATE on audit_logs")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM audit_logs WHERE id = 3`); err == nil {
+		t.Fatal("expected immutability trigger to reject DELETE on audit_logs")
+	}
+
+	// 6. With trigger disabled (simulating superuser DB tampering), VerifyChain detects IP and payload tampering.
+	if _, err := pool.Exec(ctx, `ALTER TABLE audit_logs DISABLE TRIGGER trg_audit_logs_immutable`); err != nil {
+		t.Fatalf("disable immutability trigger: %v", err)
+	}
+	defer func() {
+		_, _ = pool.Exec(ctx, `ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_immutable`)
+	}()
+
+	if _, err := pool.Exec(ctx, `UPDATE audit_logs SET ip_address = '10.9.9.9' WHERE id = 1`); err != nil {
+		t.Fatalf("tamper audit ip_address: %v", err)
+	}
+	ipTamperedRes, err := logger.VerifyChain(ctx, pool)
+	if err != nil {
+		t.Fatalf("VerifyChain after ip tamper: %v", err)
+	}
+	if ipTamperedRes.Valid || ipTamperedRes.BrokenAtID == nil || *ipTamperedRes.BrokenAtID != 1 {
+		t.Fatalf("expected BrokenAtID=1 after ip_address tamper, got %#v", ipTamperedRes)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE audit_logs SET ip_address = '127.0.0.1' WHERE id = 1`); err != nil {
+		t.Fatalf("restore audit ip_address: %v", err)
+	}
+
 	if _, err := pool.Exec(ctx, `UPDATE audit_logs SET payload = '{"number":"TAMPERED"}'::jsonb WHERE id = 2`); err != nil {
 		t.Fatalf("tamper audit row: %v", err)
 	}

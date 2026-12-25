@@ -67,7 +67,15 @@ func (h *Handler) SearchMedications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, err := h.repo.SearchMedications(r.Context(), r.URL.Query().Get("q"), limit)
+	includeInactive := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("include_inactive")), "true")
+	if includeInactive {
+		actor, ok := auth.ActorFromContext(r.Context())
+		if !ok || !actor.HasRole(auth.RoleAdmin) {
+			includeInactive = false
+		}
+	}
+
+	items, err := h.repo.SearchMedicationsWithOptions(r.Context(), r.URL.Query().Get("q"), limit, includeInactive)
 	if err != nil {
 		h.logger.Error("catalog medications search failed", "error", err)
 		httpserver.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to query medications catalog")

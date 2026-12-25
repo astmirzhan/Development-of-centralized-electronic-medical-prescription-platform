@@ -13,6 +13,7 @@ import (
 type Repository interface {
 	SearchICD10(ctx context.Context, query string, limit int) ([]ICD10Code, error)
 	SearchMedications(ctx context.Context, query string, limit int) ([]Medication, error)
+	SearchMedicationsWithOptions(ctx context.Context, query string, limit int, includeInactive bool) ([]Medication, error)
 }
 
 // PGRepository implements Repository backed by PostgreSQL 16.
@@ -77,11 +78,23 @@ func (r *PGRepository) SearchICD10(ctx context.Context, query string, limit int)
 	return out, nil
 }
 
-// SearchMedications searches medicines by INN (RU/KZ/EN), ATC code, or trade brand name,
-// then batch-loads forms and brands with ANY($1) to prevent N+1 queries.
+// SearchMedications searches active medicines by INN (RU/KZ/EN), ATC code, or trade brand name.
 func (r *PGRepository) SearchMedications(ctx context.Context, query string, limit int) ([]Medication, error) {
+	return r.SearchMedicationsWithOptions(ctx, query, limit, false)
+}
+
+// SearchMedicationsWithOptions searches medicines, optionally including hidden (is_active=false) entries,
+// then batch-loads forms and brands with ANY($1) to prevent N+1 queries.
+func (r *PGRepository) SearchMedicationsWithOptions(ctx context.Context, query string, limit int, includeInactive bool) ([]Medication, error) {
 	q := strings.TrimSpace(query)
 	limit = clampLimit(limit, 20, 100)
+
+	medActiveFilter := "m.is_active = true"
+	formActiveFilter := "AND is_active = true"
+	if includeInactive {
+		medActiveFilter = "true"
+		formActiveFilter = ""
+	}
 
 	var (
 		medSQL string
@@ -90,8 +103,9 @@ func (r *PGRepository) SearchMedications(ctx context.Context, query string, limi
 	if q == "" {
 		medSQL = `
 			SELECT m.id, m.inn_name_ru, m.inn_name_kz, m.inn_name_en, COALESCE(m.atc_code, ''),
-			       m.is_prescription_required, m.is_antibiotic, m.is_narcotic
+			       m.is_prescription_required, m.is_antibiotic, m.is_narcotic, m.is_active
 			FROM medicines m
+			WHERE ` + medActiveFilter + `
 			ORDER BY m.inn_name_en ASC
 			LIMIT $1
 		`
@@ -101,19 +115,22 @@ func (r *PGRepository) SearchMedications(ctx context.Context, query string, limi
 		prefix := q + "%"
 		medSQL = `
 			SELECT m.id, m.inn_name_ru, m.inn_name_kz, m.inn_name_en, COALESCE(m.atc_code, ''),
-			       m.is_prescription_required, m.is_antibiotic, m.is_narcotic
+			       m.is_prescription_required, m.is_antibiotic, m.is_narcotic, m.is_active
 			FROM medicines m
-			WHERE m.inn_name_ru ILIKE $1
-			   OR m.inn_name_kz ILIKE $1
-			   OR m.inn_name_en ILIKE $1
-			   OR COALESCE(m.atc_code, '') ILIKE $1
-			   OR EXISTS (
+			WHERE ` + medActiveFilter + `
+			  AND (
+			       m.inn_name_ru ILIKE $1
+			    OR m.inn_name_kz ILIKE $1
+			    OR m.inn_name_en ILIKE $1
+			    OR COALESCE(m.atc_code, '') ILIKE $1
+			    OR EXISTS (
 					SELECT 1
 					FROM medicine_forms mf
 					JOIN medicine_brands mb ON mb.medicine_form_id = mf.id
 					WHERE mf.medicine_id = m.id
 					  AND mb.trade_name ILIKE $1
-			   )
+			    )
+			  )
 			ORDER BY
 				CASE WHEN m.inn_name_en ILIKE $2 OR m.inn_name_ru ILIKE $2 THEN 0 ELSE 1 END,
 				m.inn_name_en ASC
@@ -135,7 +152,7 @@ func (r *PGRepository) SearchMedications(ctx context.Context, query string, limi
 		var m Medication
 		if err := rows.Scan(
 			&m.ID, &m.INNNameRU, &m.INNNameKZ, &m.INNNameEN, &m.ATCCode,
-			&m.IsPrescriptionRequired, &m.IsAntibiotic, &m.IsNarcotic,
+			&m.IsPrescriptionRequired, &m.IsAntibiotic, &m.IsNarcotic, &m.IsActive,
 		); err != nil {
 			return nil, fmt.Errorf("scan medication: %w", err)
 		}
@@ -153,9 +170,9 @@ func (r *PGRepository) SearchMedications(ctx context.Context, query string, limi
 
 	// Batch-load all forms for matched medicines.
 	formRows, err := r.pool.Query(ctx, `
-		SELECT id, medicine_id, form_type, dosage_value::float8, dosage_unit, package_quantity
+		SELECT id, medicine_id, form_type, dosage_value::float8, dosage_unit, package_quantity, is_active
 		FROM medicine_forms
-		WHERE medicine_id = ANY($1)
+		WHERE medicine_id = ANY($1) `+formActiveFilter+`
 		ORDER BY form_type ASC, dosage_value ASC
 	`, medIDs)
 	if err != nil {
@@ -168,7 +185,7 @@ func (r *PGRepository) SearchMedications(ctx context.Context, query string, limi
 	formsOrder := make([]*MedicationForm, 0)
 	for formRows.Next() {
 		var f MedicationForm
-		if err := formRows.Scan(&f.ID, &f.MedicineID, &f.FormType, &f.DosageValue, &f.DosageUnit, &f.PackageQuantity); err != nil {
+		if err := formRows.Scan(&f.ID, &f.MedicineID, &f.FormType, &f.DosageValue, &f.DosageUnit, &f.PackageQuantity, &f.IsActive); err != nil {
 			return nil, fmt.Errorf("scan medicine_form: %w", err)
 		}
 		f.Brands = []MedicationBrand{}

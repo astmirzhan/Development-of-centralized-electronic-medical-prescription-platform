@@ -48,9 +48,9 @@ Full allocation, milestones, and risks: [Project management](docs/10-project-man
 
 ## Scope
 
-**In the MVP:** EDS login for doctors and pharmacists, OTP login for patients; prescription creation from a catalogue with structured dosage; EDS signing; cancellation; patient app with active prescriptions, history, and QR; pharmacist verification and full/partial dispensing; admin verification of organisations and users; medicine catalogue; audit log.
+**In the MVP:** EDS login for doctors and pharmacists, OTP login for patients (with IIN + password supported as fallback/dev login); prescription creation from a catalogue with structured dosage; clinical decision support (allergies, bidirectional drug-drug interactions, duplicate active therapy, pediatric age contraindications, and ICD-10 antibiotic stewardship); EDS signing; cancellation with mandatory reason; patient app with active prescriptions, history, and QR; pharmacist verification and full/partial dispensing; admin verification of organisations and users; medicine catalogue; hash-chained audit log.
 
-**Out of scope:** integration with state systems (ИСЛО, eGov, e-Densaulyk) — an adapter boundary only; free/subsidised medicines; narcotic and psychotropic substances; payments and pharmacy stock; drug interaction checks. The MVP uses synthetic data and NCA RK test certificates only.
+**Out of scope:** integration with state systems (ИСЛО, eGov, e-Densaulyk) — an adapter boundary only; free/subsidised medicines; narcotic and psychotropic substances; payments and pharmacy stock. The MVP uses synthetic data and NCA RK test certificates only.
 
 See [Proposal §7](docs/01-project-proposal.md#7-scope) and [Requirements](docs/06-requirements-specification.md).
 
