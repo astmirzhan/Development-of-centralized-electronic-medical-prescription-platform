@@ -60,6 +60,9 @@ func TestCanonicalTamperDetectionAllFields(t *testing.T) {
 		{"frequency", func(in *PrescriptionInput) { in.Items[0].Frequency = "3x/day" }},
 		{"duration_days", func(in *PrescriptionInput) { in.Items[0].DurationDays = 10 }},
 		{"quantity_prescribed", func(in *PrescriptionInput) { in.Items[0].QuantityPrescribed = 15 }},
+		{"instruction_text", func(in *PrescriptionInput) { in.Items[0].InstructionText = "Take before sleep" }},
+		{"notes", func(in *PrescriptionInput) { in.Notes = "Tampered clinical note" }},
+		{"justification", func(in *PrescriptionInput) { in.Justification = "Tampered justification" }},
 	}
 
 	for _, tc := range mutations {

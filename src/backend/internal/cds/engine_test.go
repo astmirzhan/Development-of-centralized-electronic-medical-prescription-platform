@@ -290,6 +290,40 @@ func TestCDSEngineDecisions(t *testing.T) {
 			t.Fatalf("expected pediatric warning, got %#v", res.Warnings)
 		}
 	})
+
+	t.Run("duplicate active therapy requires justification", func(t *testing.T) {
+		repo, medIDs, formIDs := newFixtureRepo()
+		repo.activeMeds = []uuid.UUID{medIDs["amoxicillin"]}
+		svc := NewService(repo, nil)
+
+		resNoNote, err := svc.Evaluate(context.Background(), CheckRequest{
+			PatientID:       repo.profile.PatientID,
+			DiagnosisID:     1,
+			MedicineFormIDs: []uuid.UUID{formIDs["amoxicillin"]},
+		})
+		if err != nil {
+			t.Fatalf("Evaluate() error: %v", err)
+		}
+		if resNoNote.Allowed || !resNoNote.RequiresJustification {
+			t.Fatalf("expected Allowed=false, RequiresJustification=true; got %#v", resNoNote)
+		}
+		if len(resNoNote.Warnings) != 1 || resNoNote.Warnings[0].Category != CategoryDuplicateTherapy || resNoNote.Warnings[0].Code != "CDS_DUPLICATE_THERAPY" {
+			t.Fatalf("expected duplicate therapy warning, got %#v", resNoNote.Warnings)
+		}
+
+		resWithNote, err := svc.Evaluate(context.Background(), CheckRequest{
+			PatientID:       repo.profile.PatientID,
+			DiagnosisID:     1,
+			MedicineFormIDs: []uuid.UUID{formIDs["amoxicillin"]},
+			Justification:   "Extending treatment course after reassessment",
+		})
+		if err != nil {
+			t.Fatalf("Evaluate() error: %v", err)
+		}
+		if !resWithNote.Allowed || resWithNote.RequiresJustification {
+			t.Fatalf("expected Allowed=true with justification; got %#v", resWithNote)
+		}
+	})
 }
 
 func TestAgeInYears(t *testing.T) {

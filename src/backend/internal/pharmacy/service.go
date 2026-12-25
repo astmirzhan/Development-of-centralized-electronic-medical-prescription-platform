@@ -56,6 +56,20 @@ type DispenseResult struct {
 	DispensedAt        time.Time `json:"dispensed_at"`
 }
 
+// DispensingCanonicalRequest represents POST /api/v1/pharmacy/dispensing/canonical input.
+type DispensingCanonicalRequest struct {
+	QRToken         string    `json:"qr_token"`
+	MedicineBrandID uuid.UUID `json:"medicine_brand_id"`
+	Quantity        int       `json:"quantity"`
+}
+
+// DispensingCanonicalPayload returns the deterministic JSON payload and SHA-256 hex hash
+// for pharmacist NCALayer EDS signing.
+type DispensingCanonicalPayload struct {
+	CanonicalJSON json.RawMessage `json:"canonical_json"`
+	PayloadHash   string          `json:"payload_hash"`
+}
+
 // BuildDispensingCanonical produces the deterministic JSON payload signed by the pharmacist's EDS.
 func BuildDispensingCanonical(qrToken, pharmacistIIN string, medicineBrandID uuid.UUID, quantity int) ([]byte, error) {
 	payload := struct {
@@ -70,6 +84,29 @@ func BuildDispensingCanonical(qrToken, pharmacistIIN string, medicineBrandID uui
 		Quantity:        quantity,
 	}
 	return json.Marshal(payload)
+}
+
+// GetDispensingCanonical builds the deterministic dispensing payload and SHA-256 digest
+// signed by the authenticated verified pharmacist before calling Dispense.
+func (s *Service) GetDispensingCanonical(ctx context.Context, actor auth.ActorContext, req DispensingCanonicalRequest) (*DispensingCanonicalPayload, error) {
+	if !actor.HasRole(auth.RolePharmacist) || strings.TrimSpace(actor.IIN) == "" {
+		return nil, ErrForbiddenPharmacist
+	}
+	if _, err := s.verifiedPharmacyID(ctx, actor.UserID); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.QRToken) == "" || req.MedicineBrandID == uuid.Nil || req.Quantity <= 0 {
+		return nil, ErrInvalidDispenseRequest
+	}
+
+	raw, err := BuildDispensingCanonical(req.QRToken, actor.IIN, req.MedicineBrandID, req.Quantity)
+	if err != nil {
+		return nil, fmt.Errorf("build dispensing canonical payload: %w", err)
+	}
+	return &DispensingCanonicalPayload{
+		CanonicalJSON: json.RawMessage(raw),
+		PayloadHash:   pki.SHA256Hex(raw),
+	}, nil
 }
 
 // Service coordinates atomic QR token consumption, EDS verification, and quantity updates.

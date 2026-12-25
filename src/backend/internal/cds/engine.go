@@ -82,6 +82,10 @@ func (s *Service) Evaluate(ctx context.Context, req CheckRequest) (*CheckResult,
 		newMedSet[id] = struct{}{}
 	}
 	combinedMedIDs := mergeUniqueIDs(newMedIDs, activeMedicineIDs)
+	activeMedSet := make(map[uuid.UUID]struct{}, len(activeMedicineIDs))
+	for _, id := range activeMedicineIDs {
+		activeMedSet[id] = struct{}{}
+	}
 
 	var (
 		ddiMatches     []DDIMatch
@@ -138,6 +142,26 @@ func (s *Service) Evaluate(ctx context.Context, req CheckRequest) (*CheckResult,
 			BlocksIssuance: d.Severity == SeverityCritical,
 			RequiresNote:   d.Severity == SeverityModerate,
 		})
+	}
+
+	// Check E: Duplicate therapy with active prescriptions (moderate, requires justification).
+	seenDupMeds := make(map[uuid.UUID]struct{}, len(resolvedForms))
+	for _, info := range resolvedForms {
+		if _, alreadyWarned := seenDupMeds[info.MedicineID]; alreadyWarned {
+			continue
+		}
+		if _, isActive := activeMedSet[info.MedicineID]; isActive {
+			seenDupMeds[info.MedicineID] = struct{}{}
+			warnings = append(warnings, Warning{
+				Category:       CategoryDuplicateTherapy,
+				Severity:       SeverityModerate,
+				Code:           "CDS_DUPLICATE_THERAPY",
+				Message:        fmt.Sprintf("Duplicate therapy: patient already has an active prescription containing %s", info.INNNameEN),
+				MedicineIDs:    []uuid.UUID{info.MedicineID},
+				BlocksIssuance: false,
+				RequiresNote:   true,
+			})
+		}
 	}
 
 	// Check C: Patient age contraindications.

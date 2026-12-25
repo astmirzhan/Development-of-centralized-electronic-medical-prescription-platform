@@ -12,6 +12,7 @@ import (
 const (
 	CategoryAllergy                = "ALLERGY"
 	CategoryDrugInteraction        = "DRUG_INTERACTION"
+	CategoryDuplicateTherapy       = "DUPLICATE_THERAPY"
 	CategoryAgeContraindication    = "AGE_CONTRAINDICATION"
 	CategoryDiagnosisCompatibility = "DIAGNOSIS_COMPATIBILITY"
 )
