@@ -182,8 +182,10 @@ components:
           type: integer
         quantity_prescribed:
           type: integer
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
         quantity_dispensed:
           type: integer
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
         status:
           type: string
           enum: [pending, partially_dispensed, dispensed, cancelled]
@@ -285,10 +287,13 @@ components:
           type: integer
         quantity_prescribed:
           type: integer
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
         quantity_dispensed:
           type: integer
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
         quantity_remaining:
           type: integer
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
         instruction_text:
           type: string
         doctor_name:
@@ -299,6 +304,36 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MedicationBrand'
+    DispensingCanonicalRequest:
+      type: object
+      required: [qr_token, medicine_brand_id, quantity]
+      properties:
+        qr_token:
+          type: string
+        medicine_brand_id:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
+    DispensingCanonicalPayload:
+      type: object
+      description: Deterministic JSON payload with keys qr_token_hash, pharmacist_iin, medicine_brand_id, quantity.
+      required: [canonical_json, payload_hash]
+      properties:
+        canonical_json:
+          type: object
+          properties:
+            qr_token_hash: { type: string }
+            pharmacist_iin: { type: string }
+            medicine_brand_id: { type: string, format: uuid }
+            quantity:
+              type: integer
+              description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
+        payload_hash:
+          type: string
+          description: Lowercase hex SHA-256 digest of canonical_json.
     DispenseRequest:
       type: object
       required: [qr_token, medicine_brand_id, quantity, cms_signature]
@@ -311,6 +346,7 @@ components:
         quantity:
           type: integer
           minimum: 1
+          description: Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages.
         notes:
           type: string
         cms_signature:
@@ -386,7 +422,7 @@ components:
         dosage_unit: { type: string }
         frequency: { type: string }
         duration_days: { type: integer, minimum: 1 }
-        quantity_prescribed: { type: integer, minimum: 1 }
+        quantity_prescribed: { type: integer, minimum: 1, description: "Quantity in individual dosage units (tablets, capsules, ampoules, vials), not packages." }
         instruction_text: { type: string }
     MedicationBrandInput:
       type: object
@@ -906,6 +942,26 @@ paths:
         '404': { description: Unknown QR token }
         '409': { description: Already consumed with prior_dispense metadata }
         '410': { description: Expired QR token }
+  /api/v1/pharmacy/dispensing/canonical:
+    post:
+      tags: [Pharmacy]
+      security: [{ bearerAuth: [] }]
+      summary: Build deterministic canonical JSON and SHA-256 digest for pharmacist EDS dispensing signature
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispensingCanonicalRequest'
+      responses:
+        '200':
+          description: Canonical dispensing payload ready for NCALayer signing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispensingCanonicalPayload'
+        '400': { description: Invalid canonical request }
+        '403': { description: Caller is not a verified pharmacist }
   /api/v1/dispensing:
     post:
       tags: [Pharmacy]

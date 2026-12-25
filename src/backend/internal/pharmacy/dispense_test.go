@@ -643,3 +643,82 @@ func TestConcurrent20GoroutineReplayAuditAndAliasesPG16(t *testing.T) {
 		t.Fatalf("expected valid hash chain after 20-goroutine race, got %+v", chainRes)
 	}
 }
+
+func TestDispensingCanonicalEndpointPG16(t *testing.T) {
+	pool := testutil.SetupSeededDB(t)
+	ctx := context.Background()
+
+	_, itemID, brandID := setupActivePrescriptionItem(t, pool, 10)
+	pharmacist := auth.ActorContext{
+		UserID: seed.PharmacistUserID,
+		IIN:    "920721402851",
+		Role:   auth.RolePharmacist,
+	}
+	srv, qrSvc, _ := newTestPharmacyServer(t, pool, pharmacist)
+
+	issued, err := qrSvc.IssueToken(ctx, itemID, seed.PatientUserID)
+	if err != nil {
+		t.Fatalf("IssueToken: %v", err)
+	}
+
+	// 1. Invalid payload -> 400.
+	respBad, err := http.Post(srv.URL+"/api/v1/pharmacy/dispensing/canonical", "application/json", bytes.NewBufferString(`{"qr_token":""}`))
+	if err != nil {
+		t.Fatalf("POST canonical bad: %v", err)
+	}
+	_ = respBad.Body.Close()
+	if respBad.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid canonical request, got %d", respBad.StatusCode)
+	}
+
+	// 2. Valid request returns canonical_json + payload_hash accepted by POST /api/v1/dispensing.
+	reqPayload, _ := json.Marshal(pharmacy.DispensingCanonicalRequest{
+		QRToken:         issued.Token,
+		MedicineBrandID: brandID,
+		Quantity:        3,
+	})
+	respOK, err := http.Post(srv.URL+"/api/v1/pharmacy/dispensing/canonical", "application/json", bytes.NewReader(reqPayload))
+	if err != nil {
+		t.Fatalf("POST canonical ok: %v", err)
+	}
+	var can pharmacy.DispensingCanonicalPayload
+	err = json.NewDecoder(respOK.Body).Decode(&can)
+	_ = respOK.Body.Close()
+	if err != nil || respOK.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on canonical, got status=%d err=%v", respOK.StatusCode, err)
+	}
+	if len(can.CanonicalJSON) == 0 || can.PayloadHash != pki.SHA256Hex(can.CanonicalJSON) {
+		t.Fatalf("unexpected canonical payload/hash: %+v", can)
+	}
+
+	cms, err := pki.CreateTestEnvelope("dispense-test-secret", pharmacist.IIN, "PHARM-CERT-1", can.CanonicalJSON)
+	if err != nil {
+		t.Fatalf("CreateTestEnvelope: %v", err)
+	}
+	dispBody, _ := json.Marshal(pharmacy.DispenseRequest{
+		QRToken:         issued.Token,
+		MedicineBrandID: brandID,
+		Quantity:        3,
+		CMSSignature:    cms,
+	})
+	respDisp, err := http.Post(srv.URL+"/api/v1/dispensing", "application/json", bytes.NewReader(dispBody))
+	if err != nil {
+		t.Fatalf("POST dispense using canonical payload: %v", err)
+	}
+	_ = respDisp.Body.Close()
+	if respDisp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 dispensing with signature over canonical_json, got %d", respDisp.StatusCode)
+	}
+
+	// 3. Non-pharmacist -> 403.
+	docActor := auth.ActorContext{UserID: seed.DoctorUserID, IIN: "840315301294", Role: auth.RoleDoctor}
+	docSrv, _, _ := newTestPharmacyServer(t, pool, docActor)
+	resp403, err := http.Post(docSrv.URL+"/api/v1/pharmacy/dispensing/canonical", "application/json", bytes.NewReader(reqPayload))
+	if err != nil {
+		t.Fatalf("POST canonical doc: %v", err)
+	}
+	_ = resp403.Body.Close()
+	if resp403.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-pharmacist, got %d", resp403.StatusCode)
+	}
+}

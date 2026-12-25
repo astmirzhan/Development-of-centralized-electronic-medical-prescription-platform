@@ -38,10 +38,33 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	guard := auth.RequireRoles(h.auditLogger, auth.RolePharmacist)
 	r.With(guard).Post("/pharmacy/qr/preview", h.PreviewQR)
+	r.With(guard).Post("/pharmacy/dispensing/canonical", h.DispensingCanonical)
 	r.With(guard).Get("/prescriptions/verify/{token}", h.VerifyQR)
 	r.With(guard).Post("/dispensing", h.Dispense)
 	r.With(guard).Post("/pharmacy/dispense", h.Dispense)
 	r.With(guard).Patch("/prescriptions/{id}/dispense", h.DispensePrescription)
+}
+
+// DispensingCanonical handles POST /api/v1/pharmacy/dispensing/canonical.
+func (h *Handler) DispensingCanonical(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.ActorFromContext(r.Context())
+	if !ok {
+		httpserver.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "authenticated actor context is required")
+		return
+	}
+
+	var req DispensingCanonicalRequest
+	if err := httpserver.DecodeJSON(w, r, &req); err != nil {
+		httpserver.Error(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+
+	res, err := h.service.GetDispensingCanonical(r.Context(), actor, req)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	httpserver.JSON(w, http.StatusOK, res)
 }
 
 // Dispense handles POST /api/v1/dispensing.

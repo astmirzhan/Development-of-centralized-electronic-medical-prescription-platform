@@ -40,7 +40,7 @@ func TestSchemasMatchRequestStructs(t *testing.T) {
 
 func schemaProperties(t *testing.T, name string) []string {
 	t.Helper()
-	lines := strings.Split(string(api.OpenAPISpec), "\n")
+	lines := strings.Split(strings.ReplaceAll(string(api.OpenAPISpec), "\r\n", "\n"), "\n")
 	start := slices.Index(lines, "    "+name+":")
 	if start < 0 {
 		t.Fatalf("schema %s not found", name)
