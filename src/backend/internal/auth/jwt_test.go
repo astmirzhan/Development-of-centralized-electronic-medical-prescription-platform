@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -75,5 +76,54 @@ func TestJWTSignParseAndMiddleware(t *testing.T) {
 	protected.ServeHTTP(rec403, req403)
 	if rec403.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", rec403.Code)
+	}
+}
+
+type stubStatusChecker struct {
+	active bool
+	roles  []string
+	err    error
+}
+
+func (s *stubStatusChecker) CheckActorStatus(_ context.Context, _ uuid.UUID) (bool, []string, error) {
+	return s.active, s.roles, s.err
+}
+
+func TestJWTMiddlewareLiveStatusAndRoleRevocation(t *testing.T) {
+	const secret = "test-jwt-signing-secret-32-chars-min"
+	actor := ActorContext{UserID: uuid.New(), IIN: "840315301294", Role: RoleDoctor}
+	tok, err := SignAccessToken(secret, actor, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("SignAccessToken: %v", err)
+	}
+
+	checker := &stubStatusChecker{active: true, roles: []string{RoleDoctor}}
+	mw := JWTMiddlewareWithChecker(secret, checker)(RequireRole(RoleDoctor)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+
+	doReq := func() int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if code := doReq(); code != http.StatusOK {
+		t.Fatalf("expected 200 for active doctor, got %d", code)
+	}
+
+	// Deactivated user with unexpired token must immediately receive 401.
+	checker.active = false
+	if code := doReq(); code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for deactivated user, got %d", code)
+	}
+
+	// Active user whose doctor role was revoked must immediately receive 403.
+	checker.active = true
+	checker.roles = []string{RolePatient}
+	if code := doReq(); code != http.StatusForbidden {
+		t.Fatalf("expected 403 after doctor role revoked, got %d", code)
 	}
 }

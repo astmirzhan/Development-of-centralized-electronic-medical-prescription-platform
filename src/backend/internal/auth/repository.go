@@ -48,6 +48,34 @@ func (r *PGRepository) FindByID(ctx context.Context, id uuid.UUID) (*UserAccount
 	return r.findOne(ctx, `u.id = $1`, id)
 }
 
+// CheckActorStatus returns a user's live is_active flag and verified role names in one query.
+func (r *PGRepository) CheckActorStatus(ctx context.Context, userID uuid.UUID) (bool, []string, error) {
+	var (
+		isActive bool
+		roles    []string
+	)
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+			u.is_active,
+			COALESCE(
+				(SELECT ARRAY_AGG(ro.name ORDER BY ro.id ASC)
+				 FROM user_roles ur
+				 JOIN roles ro ON ro.id = ur.role_id
+				 WHERE ur.user_id = u.id AND ur.is_verified = true),
+				ARRAY[]::text[]
+			)
+		FROM users u
+		WHERE u.id = $1
+	`, userID).Scan(&isActive, &roles)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil, ErrInvalidCredentials
+		}
+		return false, nil, fmt.Errorf("check actor status: %w", err)
+	}
+	return isActive, roles, nil
+}
+
 func (r *PGRepository) findOne(ctx context.Context, whereClause string, arg any) (*UserAccount, error) {
 	var (
 		acc                UserAccount
