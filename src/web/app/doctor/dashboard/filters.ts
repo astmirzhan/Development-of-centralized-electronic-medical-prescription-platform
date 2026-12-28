@@ -1,10 +1,10 @@
-// No "expired" here: the backend keeps such prescriptions under their old status.
 export const FILTERS = [
   { status: undefined, label: "All" },
   { status: "active", label: "Active" },
   { status: "draft", label: "Drafts" },
   { status: "partially_dispensed", label: "Partly Dispensed" },
   { status: "fully_dispensed", label: "Dispensed" },
+  { status: "expired", label: "Expired" },
   { status: "cancelled", label: "Cancelled" },
 ] as const;
 

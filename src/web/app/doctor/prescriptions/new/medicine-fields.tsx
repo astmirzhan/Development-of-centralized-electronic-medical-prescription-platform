@@ -84,6 +84,7 @@ export function MedicineFields({ title, line, errors, onChange, onRemove }: Medi
         <TextField
           label="Instructions for the patient (optional)"
           placeholder="For example, after meals"
+          maxLength={1000}
           value={line.instructions}
           onChange={(instructions) => update({ instructions })}
         />

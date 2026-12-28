@@ -1,6 +1,5 @@
 import type { Diagnosis, Medicine, MedicineForm } from "@/lib/api/types";
 import { checkDose, checkWholeNumber, parseDose } from "@/lib/numbers";
-import { addJustification } from "@/lib/prescriptions";
 
 export type MedicineChoice = { medicine: Medicine; form: MedicineForm };
 
@@ -76,7 +75,8 @@ export function toCreateRequest(draft: Draft, patientIin: string, justification:
     patient_iin: patientIin,
     diagnosis_code: draft.diagnosis?.code,
     valid_days: Number(draft.validDays),
-    notes: addJustification(draft.notes, justification),
+    notes: draft.notes.trim(),
+    justification,
     items: draft.lines.map((line) => ({
       medicine_form_id: line.choice?.form.id,
       dosage_value: parseDose(line.dose),

@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
 import { TextArea, TextField } from "@/components/fields";
-import { api, ApiRequestError } from "@/lib/api/client";
+import { api, ApiRequestError, isBlockedBySafety } from "@/lib/api/client";
 import type { PatientProfile, PrescriptionDetail } from "@/lib/api/types";
+import { NOTE_MAX_LENGTH } from "@/lib/prescriptions";
 import { usePatient } from "../../patient-context";
 import { DiagnosisField } from "./catalog-fields";
 import {
@@ -38,6 +39,7 @@ export function PrescriptionForm({ patient }: { patient: PatientProfile }) {
   const [showErrors, setShowErrors] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [approval, setApproval] = useState<Attempt | null>(null);
+  const [checkRun, setCheckRun] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const formRef = useRef<HTMLFormElement>(null);
@@ -107,6 +109,11 @@ export function PrescriptionForm({ patient }: { patient: PatientProfile }) {
     } catch (cause) {
       setSaveError(saveErrorMessage(cause));
       setSaving(false);
+      if (isBlockedBySafety(cause)) {
+        // Something changed after the check, for example a new active prescription.
+        setApproval(null);
+        setCheckRun((current) => current + 1);
+      }
     }
   }
 
@@ -121,7 +128,12 @@ export function PrescriptionForm({ patient }: { patient: PatientProfile }) {
       <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
         {title}
         <p className="mt-1 text-sm">It is not saved or issued yet.</p>
-        <SafetyCheck patientId={patient.id} draft={draft} onApprove={setApproval} />
+        <SafetyCheck
+          key={checkRun}
+          patientId={patient.id}
+          draft={draft}
+          onApprove={setApproval}
+        />
         <DraftReview draft={draft} />
         <p role="alert" className="mt-4 text-sm text-danger empty:hidden">
           {saveError}
@@ -203,6 +215,7 @@ export function PrescriptionForm({ patient }: { patient: PatientProfile }) {
         />
         <TextArea
           label="Notes (optional)"
+          maxLength={NOTE_MAX_LENGTH}
           value={draft.notes}
           onChange={(notes) => update({ notes })}
         />
@@ -215,6 +228,9 @@ export function PrescriptionForm({ patient }: { patient: PatientProfile }) {
 }
 
 function saveErrorMessage(cause: unknown) {
+  if (isBlockedBySafety(cause)) {
+    return "Not saved: the safety check has new warnings. It ran again, see the result above.";
+  }
   const status = cause instanceof ApiRequestError ? cause.status : 0;
   if (status === 400) return "The service rejected the prescription. Go back and check the fields.";
   if (status === 403) return "Your profile is not linked to a clinic. Contact the administrator.";

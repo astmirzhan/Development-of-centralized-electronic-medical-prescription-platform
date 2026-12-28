@@ -4,9 +4,9 @@ import { CircleCheck, PenLine } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { buttonClass } from "@/components/button";
-import { api, ApiRequestError } from "@/lib/api/client";
-import type { CanonicalPayload, PrescriptionDetail, SafetyResult } from "@/lib/api/types";
-import { readJustification } from "@/lib/prescriptions";
+import { api, ApiRequestError, isBlockedBySafety } from "@/lib/api/client";
+import type { CanonicalPayload, PrescriptionDetail } from "@/lib/api/types";
+import { isOverdue } from "@/lib/prescriptions";
 import { usePatient } from "../../patient-context";
 
 type SignPanelProps = { prescription: PrescriptionDetail; canSign: boolean };
@@ -24,17 +24,11 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
     setSigning(true);
     setError(undefined);
     try {
-      if (await isStillSafe(prescription)) {
-        await signPrescription(prescription.id);
-        setSigned(true);
-        // The pressed button disappears, and keyboard focus would go with it.
-        statusRef.current?.focus();
-        refreshHistory();
-      } else {
-        setError(
-          "The safety check no longer allows this prescription, so it was not signed. Write a new one.",
-        );
-      }
+      await signPrescription(prescription.id);
+      setSigned(true);
+      // The pressed button disappears, and keyboard focus would go with it.
+      statusRef.current?.focus();
+      refreshHistory();
     } catch (cause) {
       setError(signErrorMessage(cause));
     }
@@ -44,6 +38,7 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
   }
 
   const isDraft = prescription.status === "draft" && !signed;
+  const overdue = isOverdue(prescription.valid_until);
   // It may be cancelled right after signing, then "active now" would be wrong.
   const showSuccess = signed && ["draft", "active"].includes(prescription.status);
   if (!isDraft && !showSuccess) return null;
@@ -59,13 +54,15 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
             <CircleCheck aria-hidden className="size-4 shrink-0" />
             Signed. The prescription is active now.
           </p>
+        ) : overdue ? (
+          <p>This draft is past its valid until date and cannot be signed. Write a new one.</p>
         ) : (
           <p>
             This is a draft. Check it below and sign it, a pharmacy cannot dispense it before that.
           </p>
         )}
       </div>
-      {isDraft && canSign && (
+      {isDraft && canSign && !overdue && (
         <>
           <button
             type="button"
@@ -79,7 +76,7 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
           <p className="mt-2 text-xs">For development only. This signature has no legal force.</p>
         </>
       )}
-      {isDraft && !canSign && (
+      {isDraft && !canSign && !overdue && (
         <p className="mt-2 font-semibold">Signing is not available on this server.</p>
       )}
       <p role="alert" className="mt-3 text-danger empty:hidden">
@@ -87,17 +84,6 @@ export function SignPanel({ prescription, canSign }: SignPanelProps) {
       </p>
     </section>
   );
-}
-
-/** A draft can wait for days, and the patient may get other medicines meanwhile. */
-async function isStillSafe({ patient_id, diagnosis_id, items, notes }: PrescriptionDetail) {
-  const { allowed } = await api.post<SafetyResult>("/cds/check", {
-    patient_id,
-    diagnosis_id,
-    medicine_form_ids: items.map(({ medicine_form_id }) => medicine_form_id),
-    justification: readJustification(notes),
-  });
-  return allowed;
 }
 
 async function signPrescription(id: string) {
@@ -109,6 +95,10 @@ async function signPrescription(id: string) {
 }
 
 function signErrorMessage(cause: unknown) {
+  // A draft can wait for days, and the patient may get other medicines meanwhile.
+  if (isBlockedBySafety(cause)) {
+    return "The safety check no longer allows this prescription, so it was not signed. Write a new one.";
+  }
   const status = cause instanceof ApiRequestError ? cause.status : 0;
   if (status === 409) return "The status of this prescription has changed. Check it below.";
   if (status === 422) return "The signature was not accepted. The prescription is still a draft.";

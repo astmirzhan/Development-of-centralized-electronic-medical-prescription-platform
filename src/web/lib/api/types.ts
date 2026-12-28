@@ -160,7 +160,12 @@ export type Medicine = {
 };
 
 export type SafetyWarning = {
-  category: "ALLERGY" | "DRUG_INTERACTION" | "AGE_CONTRAINDICATION" | "DIAGNOSIS_COMPATIBILITY";
+  category:
+    | "ALLERGY"
+    | "DRUG_INTERACTION"
+    | "DUPLICATE_THERAPY"
+    | "AGE_CONTRAINDICATION"
+    | "DIAGNOSIS_COMPATIBILITY";
   severity: "critical" | "moderate" | "minor";
   code: string;
   message: string;
@@ -182,7 +187,8 @@ export type Signature = {
 };
 
 export type PrescriptionDetail = DoctorPrescription & {
-  diagnosis_id: number;
+  /** Why the doctor continued despite a moderate safety warning. */
+  justification?: string;
   cancelled_at?: string;
   signatures?: Signature[];
 };
