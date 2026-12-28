@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/* Colours from docs/08. Status colours are taken from prototypes 02 and 06.
+   Muted is darker than in docs/08: #858d86 has only 3.4:1 contrast on white. */
+@theme {
+  --color-sage: #537765;
+  --color-sage-deep: #405f4d;
+  --color-mint: #e5ede5;
+  --color-ivory: #f7f7f2;
+  --color-charcoal: #26332c;
+  --color-muted: #626b64;
+  --color-line: #e5e8e2;
+  --color-danger: #9c4e46;
+  --color-danger-soft: #f8eceb;
+  --color-warning: #8a6420;
+  --color-warning-soft: #fbf4e6;
+  --color-info: #4e697b;
+  --color-info-soft: #e9f0f4;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
+}
+
+@layer base {
+  body {
+    background: var(--color-ivory);
+    color: var(--color-charcoal);
+    accent-color: var(--color-sage);
+  }
+
+  ::selection {
+    background: var(--color-sage);
+    color: white;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-sage);
+    outline-offset: 2px;
+  }
+
+  a,
+  button {
+    touch-action: manipulation;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
