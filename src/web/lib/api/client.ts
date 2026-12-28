@@ -9,6 +9,11 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** The server runs the safety check itself when a prescription is created and signed. */
+export function isBlockedBySafety(cause: unknown) {
+  return cause instanceof ApiRequestError && cause.body?.code === "CDS_BLOCKED";
+}
+
 // For client components. Requests go to our own server, which adds the token.
 async function request<T>(
   method: string,

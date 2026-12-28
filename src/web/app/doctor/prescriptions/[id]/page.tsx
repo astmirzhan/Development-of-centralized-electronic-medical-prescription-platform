@@ -73,6 +73,11 @@ export default async function PrescriptionPage({ params }: { params: Promise<{ i
               </span>
             </Row>
           )}
+          {prescription.justification && (
+            <Row label="Clinical justification">
+              <span className="whitespace-pre-line">{prescription.justification}</span>
+            </Row>
+          )}
           {prescription.notes && (
             <Row label="Notes">
               <span className="whitespace-pre-line">{prescription.notes}</span>

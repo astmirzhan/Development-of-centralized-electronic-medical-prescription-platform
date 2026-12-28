@@ -1,7 +1,8 @@
 import type { Role } from "@/lib/api/types";
 import { IIN_LENGTH } from "@/lib/iin";
+import { checkProfile, EMPTY_PROFILE, type Profile, toProfileRequest } from "../../profile";
 
-export type NewUser = {
+export type NewUser = Profile & {
   role: Role | "";
   iin: string;
   lastName: string;
@@ -10,15 +11,6 @@ export type NewUser = {
   phone: string;
   email: string;
   password: string;
-  clinicId: string;
-  licenseNumber: string;
-  specialization: string;
-  pharmacyId: string;
-  certificateNumber: string;
-  birthDate: string;
-  gender: "male" | "female" | "";
-  bloodGroup: string;
-  emergencyContact: string;
 };
 
 export type NewUserErrors = Partial<Record<keyof NewUser, string>>;
@@ -32,15 +24,7 @@ export const EMPTY_USER: NewUser = {
   phone: "",
   email: "",
   password: "",
-  clinicId: "",
-  licenseNumber: "",
-  specialization: "",
-  pharmacyId: "",
-  certificateNumber: "",
-  birthDate: "",
-  gender: "",
-  bloodGroup: "",
-  emergencyContact: "",
+  ...EMPTY_PROFILE,
 };
 
 export const PASSWORD_MIN_LENGTH = 8;
@@ -64,16 +48,9 @@ function checkPassword(password: string) {
     : undefined;
 }
 
-function checkBirthDate(date: string) {
-  if (!date) return "Enter the full date of birth.";
-  return date < "1900-01-01" || new Date(date) > new Date()
-    ? "Enter a date between 1900 and today."
-    : undefined;
-}
-
 export function checkUser(user: NewUser): NewUserErrors {
   const email = user.email.trim();
-  const errors: NewUserErrors = {
+  return {
     role: user.role ? undefined : "Choose a role.",
     iin: user.iin.length === IIN_LENGTH ? undefined : "Enter all 12 digits of the IIN.",
     lastName: user.lastName.trim() ? undefined : "Enter the last name.",
@@ -86,23 +63,8 @@ export function checkUser(user: NewUser): NewUserErrors {
         ? undefined
         : "Enter an email like name@example.kz or leave it empty.",
     password: checkPassword(user.password),
+    ...checkProfile(user, user.role ? [user.role] : []),
   };
-  if (user.role === "doctor") {
-    errors.clinicId = user.clinicId ? undefined : "Choose a clinic.";
-    errors.licenseNumber = user.licenseNumber.trim() ? undefined : "Enter the license number.";
-    errors.specialization = user.specialization.trim() ? undefined : "Enter the specialization.";
-  }
-  if (user.role === "pharmacist") {
-    errors.pharmacyId = user.pharmacyId ? undefined : "Choose a pharmacy.";
-    errors.certificateNumber = user.certificateNumber.trim()
-      ? undefined
-      : "Enter the certificate number.";
-  }
-  if (user.role === "patient") {
-    errors.birthDate = checkBirthDate(user.birthDate);
-    errors.gender = user.gender ? undefined : "Choose the sex.";
-  }
-  return errors;
 }
 
 /** Body for POST /admin/users. Expects a user that passed checkUser(). */
@@ -116,29 +78,6 @@ export function toCreateRequest(user: NewUser) {
     last_name: user.lastName.trim(),
     middle_name: user.middleName.trim(),
     roles: [user.role],
-    doctor_profile:
-      user.role === "doctor"
-        ? {
-            clinic_id: user.clinicId,
-            license_number: user.licenseNumber.trim(),
-            specialization: user.specialization.trim(),
-          }
-        : undefined,
-    pharmacist_profile:
-      user.role === "pharmacist"
-        ? {
-            pharmacy_id: user.pharmacyId,
-            specialist_cert_number: user.certificateNumber.trim(),
-          }
-        : undefined,
-    patient_profile:
-      user.role === "patient"
-        ? {
-            date_of_birth: user.birthDate,
-            gender: user.gender,
-            blood_group: user.bloodGroup,
-            emergency_contact: user.emergencyContact.trim(),
-          }
-        : undefined,
+    ...toProfileRequest(user, user.role ? [user.role] : []),
   };
 }

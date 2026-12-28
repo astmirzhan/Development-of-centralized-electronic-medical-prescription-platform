@@ -6,6 +6,7 @@ export type DialogHandle = { close: () => void };
 
 type DialogProps = {
   title: string;
+  wide?: boolean;
   /** Closing in the middle of a request would hide its result. */
   locked: boolean;
   onClosed: () => void;
@@ -17,7 +18,7 @@ type DialogProps = {
  * Opens when it is rendered. Close it through the handle, not by removing it from the page:
  * only then does the browser return the focus to the button that opened it.
  */
-export function Dialog({ title, locked, onClosed, ref, children }: DialogProps) {
+export function Dialog({ title, wide = false, locked, onClosed, ref, children }: DialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -32,7 +33,7 @@ export function Dialog({ title, locked, onClosed, ref, children }: DialogProps) 
       aria-labelledby={titleId}
       onCancel={(event) => locked && event.preventDefault()}
       onClose={onClosed}
-      className="m-auto w-[calc(100%-2rem)] max-w-md overscroll-contain rounded-2xl border border-line bg-white p-5 text-sm text-charcoal shadow-xl shadow-charcoal/10 backdrop:bg-charcoal/40 sm:p-6"
+      className={`m-auto w-[calc(100%-2rem)] ${wide ? "max-w-2xl" : "max-w-md"} overscroll-contain rounded-2xl border border-line bg-white p-5 text-sm text-charcoal shadow-xl shadow-charcoal/10 backdrop:bg-charcoal/40 sm:p-6`}
     >
       <h2 id={titleId} className="text-lg font-bold wrap-break-word">
         {title}

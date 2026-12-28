@@ -144,6 +144,8 @@ export type MedicineForm = {
   dosage_value: number;
   dosage_unit: string;
   package_quantity: number;
+  /** A hidden form is returned only to an administrator who asks for it. */
+  is_active: boolean;
   brands: MedicineBrand[];
 };
 
@@ -156,11 +158,17 @@ export type Medicine = {
   is_prescription_required: boolean;
   is_antibiotic: boolean;
   is_narcotic: boolean;
+  is_active: boolean;
   forms: MedicineForm[];
 };
 
 export type SafetyWarning = {
-  category: "ALLERGY" | "DRUG_INTERACTION" | "AGE_CONTRAINDICATION" | "DIAGNOSIS_COMPATIBILITY";
+  category:
+    | "ALLERGY"
+    | "DRUG_INTERACTION"
+    | "DUPLICATE_THERAPY"
+    | "AGE_CONTRAINDICATION"
+    | "DIAGNOSIS_COMPATIBILITY";
   severity: "critical" | "moderate" | "minor";
   code: string;
   message: string;
@@ -182,7 +190,8 @@ export type Signature = {
 };
 
 export type PrescriptionDetail = DoctorPrescription & {
-  diagnosis_id: number;
+  /** Why the doctor continued despite a moderate safety warning. */
+  justification?: string;
   cancelled_at?: string;
   signatures?: Signature[];
 };
@@ -203,6 +212,13 @@ export type AdminUser = {
   middle_name?: string;
   is_active: boolean;
   roles: Role[];
+  /** The clinic of a doctor or the pharmacy of a pharmacist. */
+  organization_id?: string;
+  organization_name?: string;
+  /** These stay after the role is taken away. */
+  license_number?: string;
+  specialization?: string;
+  specialist_cert_number?: string;
   created_at: string;
   updated_at: string;
 };

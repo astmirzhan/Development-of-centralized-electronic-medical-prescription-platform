@@ -8,6 +8,8 @@ import { api, ApiRequestError } from "@/lib/api/client";
 import type { AdminUser, Role } from "@/lib/api/types";
 import { fullName } from "@/lib/names";
 import { ROLE_LABELS } from "@/lib/roles";
+import { checkProfile, EMPTY_PROFILE, type Profile, toProfileRequest } from "../profile";
+import { DoctorFields, PatientFields, PharmacistFields } from "../profile-fields";
 
 export type UserAction = { type: "status" | "roles"; user: AdminUser };
 
@@ -33,7 +35,7 @@ export function StatusDialog({ user, onSaved, onClosed }: UserDialogProps) {
     >
       <p className="mt-2">
         {suspend
-          ? "The user will not be able to sign in. If the user is working now, access ends within 15 minutes. You can reactivate the account later."
+          ? "The user will not be able to sign in. If the user is working now, access ends at once. You can reactivate the account later."
           : "The user will be able to sign in with the same password and roles."}
       </p>
     </ChangeDialog>
@@ -42,26 +44,69 @@ export function StatusDialog({ user, onSaved, onClosed }: UserDialogProps) {
 
 export function RolesDialog({ user, onSaved, onClosed }: UserDialogProps) {
   const [roles, setRoles] = useState(user.roles);
-  // An administrator needs no profile, the other roles do not work without one.
-  const added = roles.filter((role) => !user.roles.includes(role));
-  const needProfile = added.filter((role) => role !== "admin");
-  const changed = added.length > 0 || roles.length !== user.roles.length;
+  const [profile, setProfile] = useState<Profile>({
+    ...EMPTY_PROFILE,
+    licenseNumber: user.license_number ?? "",
+    specialization: user.specialization ?? "",
+  });
+  const [noPatientProfile, setNoPatientProfile] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+
+  // A role works only with a profile. It stays after the role is taken away, so it may exist already.
+  const needsProfile: Record<Role, boolean> = {
+    doctor: !user.license_number || !user.organization_id,
+    pharmacist: !user.specialist_cert_number,
+    // The user list does not tell this, the service does when the role is saved.
+    patient: noPatientProfile,
+    admin: false,
+  };
+  const newProfiles = roles.filter((role) => needsProfile[role]);
+  const errors = checkProfile(profile, newProfiles);
+  const fields = {
+    profile,
+    errors: showErrors ? errors : {},
+    onChange: (changes: Partial<Profile>) => setProfile((current) => ({ ...current, ...changes })),
+  };
 
   function toggle(role: Role) {
     setRoles(roles.includes(role) ? roles.filter((item) => item !== role) : [...roles, role]);
   }
 
   let problem: string | undefined;
-  if (roles.length === 0) problem = "Leave at least one role. To close access, suspend the user.";
-  else if (!changed) problem = "The roles are the same. Change them or close this window.";
+  if (roles.length === 0) {
+    problem = "Leave at least one role. To close access, suspend the user.";
+  } else if (roles.length === user.roles.length && roles.every((role) => user.roles.includes(role))) {
+    problem = "The roles are the same. Change them or close this window.";
+  } else if (Object.values(errors).some(Boolean)) {
+    problem = "Fill in the profile fields marked in red.";
+  }
+
+  function explain(cause: ApiRequestError) {
+    if (cause.status !== 400) return undefined;
+    const addsPatient = roles.includes("patient") && !user.roles.includes("patient");
+    if (!addsPatient || noPatientProfile) {
+      return "The service rejected the data. Check the fields and try again.";
+    }
+    setNoPatientProfile(true);
+    setShowErrors(false);
+    return "Not saved yet: this user has no patient profile. Fill it in and save again.";
+  }
 
   return (
     <ChangeDialog
       title={`Roles of ${fullName(user)}`}
+      wide
       button="Save Roles"
       variant="primary"
       problem={problem}
-      save={() => api.patch(`/admin/users/${user.id}/roles`, { roles })}
+      onProblem={() => setShowErrors(true)}
+      explain={explain}
+      save={() =>
+        api.patch(`/admin/users/${user.id}/roles`, {
+          roles,
+          ...toProfileRequest(profile, newProfiles),
+        })
+      }
       onSaved={() => onSaved(`Roles of ${fullName(user)} are changed.`)}
       onClosed={onClosed}
     >
@@ -78,29 +123,26 @@ export function RolesDialog({ user, onSaved, onClosed }: UserDialogProps) {
           ))}
         </div>
       </fieldset>
-      <div role="status">
-        {needProfile.length > 0 && (
-          <p className="mt-4 rounded-xl border border-warning/20 bg-warning-soft px-4 py-3 text-warning">
-            {needProfile.map((role) => ROLE_LABELS[role]).join(", ")}: works only if the user had
-            this role before. The service cannot add a new profile, such as a license, to an
-            existing user.
-          </p>
-        )}
+      <div className="mt-6 space-y-6 text-base empty:hidden">
+        {newProfiles.includes("doctor") && <DoctorFields {...fields} />}
+        {newProfiles.includes("pharmacist") && <PharmacistFields {...fields} />}
+        {newProfiles.includes("patient") && <PatientFields {...fields} />}
       </div>
-      <p className="mt-4">
-        If the user is working now, the change takes effect within 15 minutes or after a new
-        sign-in.
-      </p>
+      <p className="mt-4">If the user is working now, the change takes effect at once.</p>
     </ChangeDialog>
   );
 }
 
 type ChangeDialogProps = {
   title: string;
+  wide?: boolean;
   button: string;
   variant: "primary" | "danger";
   /** Why the change cannot be saved. Shown after an attempt to save. */
   problem?: string;
+  onProblem?: () => void;
+  /** A message for an error that only this window understands. */
+  explain?: (cause: ApiRequestError) => string | undefined;
   save: () => Promise<unknown>;
   onSaved: () => void;
   onClosed: () => void;
@@ -109,15 +151,19 @@ type ChangeDialogProps = {
 
 function ChangeDialog({
   title,
+  wide,
   button,
   variant,
   problem,
+  onProblem,
+  explain,
   save,
   onSaved,
   onClosed,
   children,
 }: ChangeDialogProps) {
   const dialogRef = useRef<DialogHandle>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
   const [saveError, setSaveError] = useState<string>();
@@ -127,21 +173,31 @@ function ChangeDialog({
     if (saving) return;
     setTried(true);
     setSaveError(undefined);
-    if (problem) return;
+    if (problem) {
+      onProblem?.();
+      requestAnimationFrame(() =>
+        formRef.current
+          ?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid=true]")
+          ?.focus(),
+      );
+      return;
+    }
     setSaving(true);
     try {
       await save();
       onSaved();
       dialogRef.current?.close();
     } catch (cause) {
-      setSaveError(saveErrorMessage(cause));
+      const known = cause instanceof ApiRequestError ? explain?.(cause) : undefined;
+      setSaveError(known ?? saveErrorMessage(cause));
+      setTried(false);
       setSaving(false);
     }
   }
 
   return (
-    <Dialog ref={dialogRef} title={title} locked={saving} onClosed={onClosed}>
-      <form onSubmit={submit}>
+    <Dialog ref={dialogRef} title={title} wide={wide} locked={saving} onClosed={onClosed}>
+      <form ref={formRef} onSubmit={submit} noValidate>
         {children}
         <p role="alert" className="mt-4 text-danger empty:hidden">
           {saveError ?? (tried ? problem : undefined)}
@@ -167,6 +223,11 @@ function ChangeDialog({
 function saveErrorMessage(cause: unknown) {
   const status = cause instanceof ApiRequestError ? cause.status : 0;
   if (status === 403) return "Your account no longer has administrator rights.";
+  if (status === 409) {
+    return cause instanceof ApiRequestError && cause.body?.code === "LAST_ACTIVE_ADMIN"
+      ? "This is the last active administrator, so the change is not allowed."
+      : "This license or certificate number already belongs to another user.";
+  }
   if (status === 404) return "This user no longer exists. Close this window and refresh the list.";
   // Both requests set a final value, so sending them twice changes nothing.
   return "No answer from the service. Try again, it is safe to repeat.";

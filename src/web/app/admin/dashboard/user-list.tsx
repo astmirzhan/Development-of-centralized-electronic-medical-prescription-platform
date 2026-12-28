@@ -71,7 +71,7 @@ export function UserList({ currentUserId, role, page }: UserListProps) {
 
         <SearchForm
           label="Search users"
-          hint="First name or last name, IIN, phone or email."
+          hint="Name, IIN, phone or email."
           onSearch={applySearch}
         />
 

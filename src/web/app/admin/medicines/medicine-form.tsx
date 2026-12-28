@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
 import { TextField } from "@/components/fields";
 import { api, ApiRequestError } from "@/lib/api/client";
-import type { CatalogResponse, Medicine } from "@/lib/api/types";
+import type { Medicine } from "@/lib/api/types";
 import { FormFields } from "./form-fields";
 import {
   checkMedicine,
@@ -14,10 +14,12 @@ import {
   hasErrors,
   type MedicineDraft,
   nextId,
+  type SavedFormLine,
+  toCreateRequest,
   toDraft,
-  toRequest,
+  toUpdateRequest,
 } from "./medicine-draft";
-import { FormList } from "./medicine-table";
+import { SavedForm } from "./saved-form";
 
 const FORM_TYPES = [
   "Tablets",
@@ -52,14 +54,20 @@ export function MedicineForm({ medicine, onClose }: MedicineFormProps) {
   // The pressed button is hidden together with the list.
   useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
 
-  const errors = checkMedicine(draft, medicine);
+  const errors = checkMedicine(draft);
   const shown = showErrors ? errors : undefined;
   const renamed =
     medicine &&
-    (draft.nameEn.trim() !== medicine.inn_name_en || draft.nameRu.trim() !== medicine.inn_name_ru);
+    (draft.nameEn.trim() !== medicine.inn_name_en ||
+      draft.nameRu.trim() !== medicine.inn_name_ru ||
+      draft.nameKz.trim() !== medicine.inn_name_kz);
 
   function update(changes: Partial<MedicineDraft>) {
     setDraft((current) => ({ ...current, ...changes }));
+  }
+
+  function updateSavedForm(next: SavedFormLine) {
+    update({ savedForms: draft.savedForms.map((line) => (line.id === next.id ? next : line)) });
   }
 
   function removeForm(id: number) {
@@ -81,15 +89,10 @@ export function MedicineForm({ medicine, onClose }: MedicineFormProps) {
     }
     setSaving(true);
     try {
-      if (await nameIsTaken(draft, medicine)) {
-        setSaveError("A medicine with this name is already in the catalogue. Edit that one.");
-        setSaving(false);
-        return;
-      }
       if (medicine) {
-        await api.patch(`/admin/medications/${medicine.id}`, toRequest(draft, "add_forms"));
+        await api.patch(`/admin/medications/${medicine.id}`, toUpdateRequest(draft));
       } else {
-        await api.post("/admin/medications", toRequest(draft, "forms"));
+        await api.post("/admin/medications", toCreateRequest(draft));
       }
       onClose(`${draft.nameEn.trim()} is saved.`);
     } catch (cause) {
@@ -152,12 +155,12 @@ export function MedicineForm({ medicine, onClose }: MedicineFormProps) {
         <div role="status">
           {renamed && (
             <p className="mt-4 rounded-xl border border-warning/20 bg-warning-soft px-4 py-3 text-sm text-warning">
-              The new name will also appear in prescriptions that are already signed. Use it only
-              to fix a mistake. For another substance, add a new medicine.
+              The service refuses a new name if this medicine is in signed prescriptions. For another
+              substance, add a new medicine.
             </p>
           )}
         </div>
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+        <div className={`mt-5 grid gap-3 ${medicine ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"}`}>
           <Checkbox
             label="Prescription required"
             checked={draft.prescriptionRequired}
@@ -173,6 +176,14 @@ export function MedicineForm({ medicine, onClose }: MedicineFormProps) {
             checked={draft.narcotic}
             onChange={(narcotic) => update({ narcotic })}
           />
+          {medicine && (
+            <Checkbox
+              label="Available to doctors"
+              hint="Turn off to hide it from the doctor search"
+              checked={draft.active}
+              onChange={(active) => update({ active })}
+            />
+          )}
         </div>
       </div>
 
@@ -181,14 +192,18 @@ export function MedicineForm({ medicine, onClose }: MedicineFormProps) {
           Forms
         </h3>
         <p className="mt-1 text-sm">
-          Check them before saving: a saved form or brand cannot be changed or deleted.
+          A saved form cannot be deleted, because prescriptions refer to it, but it can be hidden. A
+          saved brand cannot be changed.
         </p>
-        {medicine && (
-          <div className="mt-4 text-sm">
-            <FormList forms={medicine.forms} />
-          </div>
-        )}
         <div className="mt-4 space-y-5">
+          {draft.savedForms.map((line, index) => (
+            <SavedForm
+              key={line.saved.id}
+              line={line}
+              errors={shown?.savedForms[index]}
+              onChange={updateSavedForm}
+            />
+          ))}
           {draft.newForms.map((line, index) => (
             <FormFields
               key={line.id}
@@ -251,18 +266,14 @@ function Suggestions({ id, values }: { id: string; values: string[] }) {
   );
 }
 
-/** The API accepts the same medicine twice, and then a doctor sees it twice in the search. */
-async function nameIsTaken(draft: MedicineDraft, medicine?: Medicine) {
-  const name = draft.nameEn.trim().toLowerCase();
-  const { items } = await api.get<CatalogResponse<Medicine>>(
-    `/catalogs/medications?limit=100&q=${encodeURIComponent(name)}`,
-  );
-  return items.some(
-    ({ id, inn_name_en }) => id !== medicine?.id && inn_name_en.trim().toLowerCase() === name,
-  );
-}
-
 function saveErrorMessage(cause: unknown) {
+  const code = cause instanceof ApiRequestError ? cause.body?.code : undefined;
+  if (code === "DUPLICATE_MEDICATION") {
+    return "A medicine with this English name is already in the catalogue. Edit that one.";
+  }
+  if (code === "MEDICATION_REFERENCED") {
+    return "Nothing is saved: this medicine is in signed prescriptions, so its name cannot be changed. Restore the old name, or hide this medicine and add a new one.";
+  }
   const status = cause instanceof ApiRequestError ? cause.status : 0;
   if (status === 400) return "The service rejected the data. Check the fields and try again.";
   if (status === 403) return "Your account no longer has administrator rights.";

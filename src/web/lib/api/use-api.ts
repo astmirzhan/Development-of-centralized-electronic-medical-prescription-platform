@@ -38,8 +38,7 @@ export function useApi<T>(path: string, version = 0) {
 
 function errorMessage(cause: unknown) {
   if (cause instanceof ApiRequestError && cause.status === 403) {
-    // The token keeps the roles from the moment it was issued.
-    return "Your roles have changed. Sign out and sign in again.";
+    return "Your access has changed. Reload the page.";
   }
   return "Could not load the list. Check your connection.";
 }

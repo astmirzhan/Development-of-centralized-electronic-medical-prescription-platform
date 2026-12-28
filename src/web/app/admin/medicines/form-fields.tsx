@@ -19,7 +19,17 @@ type FormFieldsProps = {
   onRemove?: () => void;
 };
 
-export function FormFields({ title, line, errors, onChange, onRemove }: FormFieldsProps) {
+export function FormFields({ onRemove, ...props }: FormFieldsProps) {
+  return (
+    <fieldset className="border-t border-line pt-4">
+      <legend className="sr-only">{props.title}</legend>
+      <LineTitle title={props.title} onRemove={onRemove} />
+      <FormInputs {...props} />
+    </fieldset>
+  );
+}
+
+export function FormInputs({ title, line, errors, onChange }: Omit<FormFieldsProps, "onRemove">) {
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const update = (changes: Partial<FormLine>) => onChange({ ...line, ...changes });
 
@@ -34,9 +44,7 @@ export function FormFields({ title, line, errors, onChange, onRemove }: FormFiel
   }
 
   return (
-    <fieldset className="border-t border-line pt-4">
-      <legend className="sr-only">{title}</legend>
-      <LineTitle title={title} onRemove={onRemove} />
+    <>
       <div className="mt-2 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         <TextField
           label="Form"
@@ -89,7 +97,7 @@ export function FormFields({ title, line, errors, onChange, onRemove }: FormFiel
         <Plus aria-hidden className="size-4" />
         Add Brand
       </button>
-    </fieldset>
+    </>
   );
 }
 

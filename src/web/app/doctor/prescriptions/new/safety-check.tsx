@@ -6,11 +6,13 @@ import { buttonClass } from "@/components/button";
 import { TextArea } from "@/components/fields";
 import { api, ApiRequestError } from "@/lib/api/client";
 import type { SafetyResult, SafetyWarning } from "@/lib/api/types";
+import { NOTE_MAX_LENGTH } from "@/lib/prescriptions";
 import type { Draft } from "./draft";
 
 const CATEGORIES: Record<SafetyWarning["category"], string> = {
   ALLERGY: "Allergy",
   DRUG_INTERACTION: "Drug interaction",
+  DUPLICATE_THERAPY: "Already prescribed",
   AGE_CONTRAINDICATION: "Age restriction",
   DIAGNOSIS_COMPATIBILITY: "Antibiotic for this diagnosis",
 };
@@ -182,6 +184,7 @@ function JustificationForm({ checking, onConfirm }: JustificationFormProps) {
       <TextArea
         ref={inputRef}
         label="Clinical justification"
+        maxLength={NOTE_MAX_LENGTH}
         value={text}
         onChange={setText}
         error={error}

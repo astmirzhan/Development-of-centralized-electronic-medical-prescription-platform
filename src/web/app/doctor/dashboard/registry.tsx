@@ -16,7 +16,6 @@ type RegistryProps = {
 
 export function Registry({ list, counts, status, page, pageCount }: RegistryProps) {
   const hasPrescriptions = counts.some((count) => count > 0);
-  const canContainExpired = status === "active" || status === "partially_dispensed";
 
   return (
     <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
@@ -37,11 +36,6 @@ export function Registry({ list, counts, status, page, pageCount }: RegistryProp
               count: counts[index],
             }))}
           />
-          {canContainExpired && (
-            <p className="mt-3 text-sm text-muted">
-              Includes prescriptions past their valid until date.
-            </p>
-          )}
           {list.total === 0 ? (
             <p className="mt-6 text-sm">No prescriptions with this status.</p>
           ) : (
