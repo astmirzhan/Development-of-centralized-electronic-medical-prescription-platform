@@ -18,17 +18,11 @@ import {
   PASSWORD_MIN_LENGTH,
   toCreateRequest,
 } from "./new-user";
-import { DoctorFields, PatientFields } from "./profile-fields";
+import { DoctorFields, PatientFields, PharmacistFields } from "./profile-fields";
 
-const ROLE_OPTIONS: { value: Role; label: string; hint: string; disabled?: boolean }[] = [
+const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
   { value: "doctor", label: ROLE_LABELS.doctor, hint: "Writes and signs prescriptions" },
-  {
-    value: "pharmacist",
-    label: ROLE_LABELS.pharmacist,
-    // The API requires pharmacy_id but has no method that lists pharmacies.
-    hint: "Not available yet: the service has no list of pharmacies",
-    disabled: true,
-  },
+  { value: "pharmacist", label: ROLE_LABELS.pharmacist, hint: "Dispenses medicines by QR code" },
   { value: "patient", label: ROLE_LABELS.patient, hint: "Sees own prescriptions" },
   { value: "admin", label: ROLE_LABELS.admin, hint: "Full access to users and the catalogue" },
 ];
@@ -56,7 +50,7 @@ export function UserForm() {
       setShowErrors(true);
       requestAnimationFrame(() =>
         formRef.current
-          ?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid=true]:enabled")
+          ?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid=true]")
           ?.focus(),
       );
       return;
@@ -145,6 +139,9 @@ export function UserForm() {
       </section>
 
       {user.role === "doctor" && <DoctorFields user={user} errors={shown} onChange={update} />}
+      {user.role === "pharmacist" && (
+        <PharmacistFields user={user} errors={shown} onChange={update} />
+      )}
       {user.role === "patient" && <PatientFields user={user} errors={shown} onChange={update} />}
 
       <section aria-labelledby="sign-in-title" className="border-t border-line pt-6">

@@ -3,7 +3,7 @@ import { FieldError } from "./fields";
 type RadioGroupProps<T extends string> = {
   legend: string;
   name: string;
-  options: { value: T; label: string; hint?: string; disabled?: boolean }[];
+  options: { value: T; label: string; hint?: string }[];
   value: T | "";
   onChange: (value: T) => void;
   error?: string;
@@ -27,16 +27,15 @@ export function RadioGroup<T extends string>({
         {options.map((option) => (
           <label
             key={option.value}
-            className={`flex min-h-12 items-start gap-3 rounded-xl border px-4 py-3 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-sage ${
-              error && !option.disabled ? "border-danger" : "border-line has-checked:border-sage has-checked:bg-mint"
-            } ${option.disabled ? "bg-ivory" : "cursor-pointer hover:bg-ivory"}`}
+            className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-sm hover:bg-ivory has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-sage ${
+              error ? "border-danger" : "border-line has-checked:border-sage has-checked:bg-mint"
+            }`}
           >
             <input
               type="radio"
               name={name}
               value={option.value}
               checked={option.value === value}
-              disabled={option.disabled}
               onChange={() => onChange(option.value)}
               // aria-invalid is not allowed on a radio, but the form still has to find it.
               data-invalid={Boolean(error)}

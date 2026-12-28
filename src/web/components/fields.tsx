@@ -202,14 +202,24 @@ type SelectFieldProps = {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: { value: string; label: string }[];
   emptyLabel: string;
+  error?: string;
+  className?: string;
 };
 
-export function SelectField({ label, value, onChange, options, emptyLabel }: SelectFieldProps) {
+export function SelectField({
+  label,
+  value,
+  onChange,
+  options,
+  emptyLabel,
+  error,
+  className = "",
+}: SelectFieldProps) {
   const id = useId();
   return (
-    <div>
+    <div className={className}>
       <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
@@ -217,13 +227,18 @@ export function SelectField({ label, value, onChange, options, emptyLabel }: Sel
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={`${id}-error`}
         className={`${controlClass} mt-2 block h-12 px-3 text-charcoal`}
       >
         <option value="">{emptyLabel}</option>
         {options.map((option) => (
-          <option key={option}>{option}</option>
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
         ))}
       </select>
+      <FieldError id={`${id}-error`} message={error} />
     </div>
   );
 }

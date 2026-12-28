@@ -207,6 +207,17 @@ export type AdminUser = {
   updated_at: string;
 };
 
+export type Organization = {
+  id: string;
+  bin: string;
+  name: string;
+  org_type: "clinic" | "pharmacy";
+  address: string;
+  is_verified: boolean;
+};
+
+export type OrganizationList = { total: number; organizations: Organization[] };
+
 export type AdminUserList = {
   total: number;
   limit: number;

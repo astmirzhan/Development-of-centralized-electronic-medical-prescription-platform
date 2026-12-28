@@ -10,8 +10,11 @@ export type NewUser = {
   phone: string;
   email: string;
   password: string;
+  clinicId: string;
   licenseNumber: string;
   specialization: string;
+  pharmacyId: string;
+  certificateNumber: string;
   birthDate: string;
   gender: "male" | "female" | "";
   bloodGroup: string;
@@ -29,8 +32,11 @@ export const EMPTY_USER: NewUser = {
   phone: "",
   email: "",
   password: "",
+  clinicId: "",
   licenseNumber: "",
   specialization: "",
+  pharmacyId: "",
+  certificateNumber: "",
   birthDate: "",
   gender: "",
   bloodGroup: "",
@@ -82,8 +88,15 @@ export function checkUser(user: NewUser): NewUserErrors {
     password: checkPassword(user.password),
   };
   if (user.role === "doctor") {
+    errors.clinicId = user.clinicId ? undefined : "Choose a clinic.";
     errors.licenseNumber = user.licenseNumber.trim() ? undefined : "Enter the license number.";
     errors.specialization = user.specialization.trim() ? undefined : "Enter the specialization.";
+  }
+  if (user.role === "pharmacist") {
+    errors.pharmacyId = user.pharmacyId ? undefined : "Choose a pharmacy.";
+    errors.certificateNumber = user.certificateNumber.trim()
+      ? undefined
+      : "Enter the certificate number.";
   }
   if (user.role === "patient") {
     errors.birthDate = checkBirthDate(user.birthDate);
@@ -106,8 +119,16 @@ export function toCreateRequest(user: NewUser) {
     doctor_profile:
       user.role === "doctor"
         ? {
+            clinic_id: user.clinicId,
             license_number: user.licenseNumber.trim(),
             specialization: user.specialization.trim(),
+          }
+        : undefined,
+    pharmacist_profile:
+      user.role === "pharmacist"
+        ? {
+            pharmacy_id: user.pharmacyId,
+            specialist_cert_number: user.certificateNumber.trim(),
           }
         : undefined,
     patient_profile:
