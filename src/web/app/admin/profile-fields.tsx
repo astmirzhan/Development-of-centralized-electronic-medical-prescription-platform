@@ -3,7 +3,7 @@ import { LoadError } from "@/components/notice";
 import { RadioGroup } from "@/components/radio-group";
 import type { Organization, OrganizationList } from "@/lib/api/types";
 import { useApi } from "@/lib/api/use-api";
-import type { NewUser, NewUserErrors } from "./new-user";
+import type { Profile, ProfileErrors } from "./profile";
 
 // The same spelling as in the seed data.
 const BLOOD_GROUPS = ["O(I)", "A(II)", "B(III)", "AB(IV)"].flatMap((group) => [
@@ -12,9 +12,9 @@ const BLOOD_GROUPS = ["O(I)", "A(II)", "B(III)", "AB(IV)"].flatMap((group) => [
 ]).map((group) => ({ value: group, label: group }));
 
 type ProfileFieldsProps = {
-  user: NewUser;
-  errors: NewUserErrors;
-  onChange: (changes: Partial<NewUser>) => void;
+  profile: Profile;
+  errors: ProfileErrors;
+  onChange: (changes: Partial<Profile>) => void;
 };
 
 type OrganizationFieldProps = {
@@ -51,7 +51,7 @@ function OrganizationField({ type, label, value, onChange, error }: Organization
   );
 }
 
-export function DoctorFields({ user, errors, onChange }: ProfileFieldsProps) {
+export function DoctorFields({ profile, errors, onChange }: ProfileFieldsProps) {
   return (
     <section aria-labelledby="doctor-title" className="border-t border-line pt-6">
       <h2 id="doctor-title" className="text-lg font-bold">
@@ -61,21 +61,21 @@ export function DoctorFields({ user, errors, onChange }: ProfileFieldsProps) {
         <OrganizationField
           type="clinic"
           label="Clinic"
-          value={user.clinicId}
+          value={profile.clinicId}
           onChange={(clinicId) => onChange({ clinicId })}
           error={errors.clinicId}
         />
         <TextField
           label="License number"
           spellCheck={false}
-          value={user.licenseNumber}
+          value={profile.licenseNumber}
           onChange={(licenseNumber) => onChange({ licenseNumber })}
           error={errors.licenseNumber}
           maxLength={100}
         />
         <TextField
           label="Specialization"
-          value={user.specialization}
+          value={profile.specialization}
           onChange={(specialization) => onChange({ specialization })}
           error={errors.specialization}
           maxLength={150}
@@ -85,7 +85,7 @@ export function DoctorFields({ user, errors, onChange }: ProfileFieldsProps) {
   );
 }
 
-export function PharmacistFields({ user, errors, onChange }: ProfileFieldsProps) {
+export function PharmacistFields({ profile, errors, onChange }: ProfileFieldsProps) {
   return (
     <section aria-labelledby="pharmacist-title" className="border-t border-line pt-6">
       <h2 id="pharmacist-title" className="text-lg font-bold">
@@ -95,14 +95,14 @@ export function PharmacistFields({ user, errors, onChange }: ProfileFieldsProps)
         <OrganizationField
           type="pharmacy"
           label="Pharmacy"
-          value={user.pharmacyId}
+          value={profile.pharmacyId}
           onChange={(pharmacyId) => onChange({ pharmacyId })}
           error={errors.pharmacyId}
         />
         <TextField
           label="Specialist certificate number"
           spellCheck={false}
-          value={user.certificateNumber}
+          value={profile.certificateNumber}
           onChange={(certificateNumber) => onChange({ certificateNumber })}
           error={errors.certificateNumber}
           maxLength={100}
@@ -112,7 +112,7 @@ export function PharmacistFields({ user, errors, onChange }: ProfileFieldsProps)
   );
 }
 
-export function PatientFields({ user, errors, onChange }: ProfileFieldsProps) {
+export function PatientFields({ profile, errors, onChange }: ProfileFieldsProps) {
   return (
     <section aria-labelledby="patient-title" className="border-t border-line pt-6">
       <h2 id="patient-title" className="text-lg font-bold">
@@ -123,7 +123,7 @@ export function PatientFields({ user, errors, onChange }: ProfileFieldsProps) {
           label="Date of birth"
           type="date"
           min="1900-01-01"
-          value={user.birthDate}
+          value={profile.birthDate}
           onChange={(birthDate) => onChange({ birthDate })}
           error={errors.birthDate}
         />
@@ -134,21 +134,21 @@ export function PatientFields({ user, errors, onChange }: ProfileFieldsProps) {
             { value: "male", label: "Male" },
             { value: "female", label: "Female" },
           ]}
-          value={user.gender}
+          value={profile.gender}
           onChange={(gender) => onChange({ gender })}
           error={errors.gender}
           className="grid-cols-2"
         />
         <SelectField
           label="Blood group (optional)"
-          value={user.bloodGroup}
+          value={profile.bloodGroup}
           onChange={(bloodGroup) => onChange({ bloodGroup })}
           options={BLOOD_GROUPS}
           emptyLabel="Unknown"
         />
         <TextField
           label="Emergency contact (optional)"
-          value={user.emergencyContact}
+          value={profile.emergencyContact}
           onChange={(emergencyContact) => onChange({ emergencyContact })}
           maxLength={100}
         />

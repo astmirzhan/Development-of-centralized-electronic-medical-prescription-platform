@@ -209,6 +209,13 @@ export type AdminUser = {
   middle_name?: string;
   is_active: boolean;
   roles: Role[];
+  /** The clinic of a doctor or the pharmacy of a pharmacist. */
+  organization_id?: string;
+  organization_name?: string;
+  /** These stay after the role is taken away. */
+  license_number?: string;
+  specialization?: string;
+  specialist_cert_number?: string;
   created_at: string;
   updated_at: string;
 };

@@ -11,6 +11,7 @@ import type { AdminUser, Role } from "@/lib/api/types";
 import { formatIin } from "@/lib/iin";
 import { fullName } from "@/lib/names";
 import { ROLE_LABELS } from "@/lib/roles";
+import { DoctorFields, PatientFields, PharmacistFields } from "../../profile-fields";
 import {
   checkUser,
   EMPTY_USER,
@@ -18,7 +19,6 @@ import {
   PASSWORD_MIN_LENGTH,
   toCreateRequest,
 } from "./new-user";
-import { DoctorFields, PatientFields, PharmacistFields } from "./profile-fields";
 
 const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
   { value: "doctor", label: ROLE_LABELS.doctor, hint: "Writes and signs prescriptions" },
@@ -138,11 +138,11 @@ export function UserForm() {
         </div>
       </section>
 
-      {user.role === "doctor" && <DoctorFields user={user} errors={shown} onChange={update} />}
+      {user.role === "doctor" && <DoctorFields profile={user} errors={shown} onChange={update} />}
       {user.role === "pharmacist" && (
-        <PharmacistFields user={user} errors={shown} onChange={update} />
+        <PharmacistFields profile={user} errors={shown} onChange={update} />
       )}
-      {user.role === "patient" && <PatientFields user={user} errors={shown} onChange={update} />}
+      {user.role === "patient" && <PatientFields profile={user} errors={shown} onChange={update} />}
 
       <section aria-labelledby="sign-in-title" className="border-t border-line pt-6">
         <h2 id="sign-in-title" className="text-lg font-bold">

@@ -7,7 +7,7 @@ import { fullName } from "@/lib/names";
 import { ROLE_LABELS } from "@/lib/roles";
 import type { UserAction } from "./user-dialogs";
 
-const COLUMNS = ["User", "Role", "Contacts", "Added", "Status", "Actions"];
+const COLUMNS = ["User", "Role and Workplace", "Contacts", "Added", "Status", "Actions"];
 
 const ROLE_COLORS: Record<Role, string> = {
   doctor: "border-sage/20 bg-mint text-sage-deep",
@@ -72,7 +72,7 @@ function UserRow({ user, isCurrentUser, onAction }: UserRowProps) {
         </p>
         <p className="font-mono text-xs text-muted">{formatIin(user.iin)}</p>
       </td>
-      <td className={`${cellClass} col-span-2`}>
+      <td className={`${cellClass} col-span-2 lg:max-w-64`}>
         <ul className="flex flex-wrap gap-1.5">
           {user.roles.map((role) => (
             <li key={role}>
@@ -80,6 +80,7 @@ function UserRow({ user, isCurrentUser, onAction }: UserRowProps) {
             </li>
           ))}
         </ul>
+        <Workplace user={user} />
       </td>
       <td className={`${cellClass} col-span-2 lg:max-w-64`}>
         <p className="tabular-nums">{user.phone}</p>
@@ -122,5 +123,21 @@ function UserRow({ user, isCurrentUser, onAction }: UserRowProps) {
         )}
       </td>
     </tr>
+  );
+}
+
+function Workplace({ user }: { user: AdminUser }) {
+  // The API keeps the profile after the role is taken away, but then it means nothing.
+  const isDoctor = user.roles.includes("doctor");
+  const isPharmacist = user.roles.includes("pharmacist");
+  if (!isDoctor && !isPharmacist) return null;
+  return (
+    <div className="mt-2 text-xs text-muted wrap-break-word">
+      <p translate="no">{user.organization_name || "No clinic yet"}</p>
+      {isDoctor && user.license_number && <p>License {user.license_number}</p>}
+      {isPharmacist && user.specialist_cert_number && (
+        <p>Certificate {user.specialist_cert_number}</p>
+      )}
+    </div>
   );
 }
