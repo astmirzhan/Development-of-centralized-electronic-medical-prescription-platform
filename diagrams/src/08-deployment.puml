@@ -1,0 +1,61 @@
+@startuml deployment
+!theme plain
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam ArrowColor #2C3E50
+skinparam node {
+  BackgroundColor #FFFFFF
+  BorderColor #2C3E50
+  BackgroundColor<<planned>> #F4F6F7
+  BorderColor<<planned>> #95A5A6
+}
+skinparam artifact {
+  BackgroundColor #FFFFFF
+  BackgroundColor<<planned>> #F4F6F7
+  BorderColor<<planned>> #95A5A6
+}
+
+title Deployment Diagram: Target MVP Environment (DIP-19)
+
+node "Clinic / pharmacy computer" as Workstation {
+  node "Web browser" as Browser {
+    artifact "Doctor, pharmacist and\nadmin portals" as Portals
+  }
+  node "NCALayer\n(EDS key stays here)" as NCALayer <<planned>>
+}
+
+node "Patient phone" as Phone {
+  artifact "Patient app\n(React Native, Expo)" as PatientApp <<planned>>
+}
+
+node "VPS: Docker Compose" as VPS {
+  node "caddy\nTLS, rate limiting" as Caddy <<planned>>
+  node "web\nNext.js, port 3000" as Web <<planned>>
+  node "api\nGo binary, port 8080" as API
+  node "ncanode\nport 14579, profile ""eds""" as NCANode
+  node "migrate\nruns once, then stops" as Migrate
+  database "postgres\nPostgreSQL 16, port 5432\nvolume erx_pg_data" as DB
+}
+
+cloud "NCA RK (OCSP)" as NCA
+cloud "SMS gateway\n(simulated in the MVP)" as SMS
+
+Portals -[#95A5A6,dashed]-> NCALayer : WebSocket\non localhost
+Portals -[#95A5A6,dashed]-> Caddy : HTTPS
+PatientApp -[#95A5A6,dashed]-> Caddy : HTTPS
+Caddy -[#95A5A6,dashed]-> Web : HTTP
+Caddy -[#95A5A6,dashed]-> API : HTTP /api/v1
+Web -[#95A5A6,dashed]-> API : HTTP /api/v1\n(adds the access token)
+API --> DB : SQL
+Migrate --> DB : SQL migrations
+API --> NCANode : HTTP\n(verify CMS)
+NCANode --> NCA : certificate status
+API -[#95A5A6,dashed]-> SMS : one-time codes
+
+legend bottom
+  Services with a solid border are already in docker-compose.yml.
+  Grey and dashed: planned, not deployed or connected yet.
+  With NCA_TEST_MODE=true (local default) the API checks a test signature itself and does not call ncanode.
+  NCA_TEST_MODE is refused when APP_ENV=production.
+endlegend
+@enduml
