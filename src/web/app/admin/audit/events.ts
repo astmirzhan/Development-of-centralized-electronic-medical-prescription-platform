@@ -15,6 +15,10 @@ export const EVENT_GROUPS: { label: string; events: Record<string, string> }[] =
     },
   },
   {
+    label: "Patients",
+    events: { "patient:viewed": "Patient chart opened" },
+  },
+  {
     label: "Users",
     events: {
       "admin:user_created": "User created",
@@ -66,6 +70,7 @@ export function isAlarming(action: string) {
 
 // Everything else in the payload is shown only under "Technical details".
 const DETAIL_LABELS: Record<string, string> = {
+  patient_iin: "Patient IIN",
   prescription_number: "Prescription",
   diagnosis_code: "Diagnosis",
   item_count: "Medicines",
@@ -75,6 +80,7 @@ const DETAIL_LABELS: Record<string, string> = {
   inn_name_en: "Medicine",
   atc_code: "ATC",
   iin: "IIN",
+  previous_roles: "Roles before",
   roles: "Roles",
   method: "Request",
   path: "Address",
@@ -86,12 +92,14 @@ const REASONS: Record<string, string> = {
   bad_password: "wrong password",
   inactive: "account is suspended",
   challenge_not_issued: "sign-in request has expired",
+  cross_actor_prescription_read: "prescription of another user",
+  cross_patient_qr_access: "QR code of another patient",
 };
 
 function formatValue(key: string, value: unknown): string {
   if (Array.isArray(value)) return value.map((item) => formatValue(key, item)).join(", ");
-  if (key === "iin") return formatIin(String(value));
-  if (key === "roles" && isRole(value)) return ROLE_LABELS[value];
+  if (key === "iin" || key === "patient_iin") return formatIin(String(value));
+  if ((key === "roles" || key === "previous_roles") && isRole(value)) return ROLE_LABELS[value];
   if (key === "reason") return REASONS[String(value)] ?? String(value);
   return String(value);
 }
