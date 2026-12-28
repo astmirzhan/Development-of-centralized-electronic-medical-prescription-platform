@@ -65,17 +65,21 @@ function MedicineRow({ medicine, onEdit }: MedicineRowProps) {
   );
 }
 
-export function FormList({ forms }: { forms: MedicineForm[] }) {
-  if (forms.length === 0) {
-    return <p className="text-warning">No forms, doctors cannot prescribe it.</p>;
-  }
+export function formLabel(form: MedicineForm) {
+  return `${form.form_type}, ${form.dosage_value} ${form.dosage_unit}, pack of ${form.package_quantity}`;
+}
+
+function FormList({ forms }: { forms: MedicineForm[] }) {
   return (
     <ul className="space-y-2">
+      {!forms.some(({ is_active }) => is_active) && (
+        <li className="text-warning">No available forms, doctors cannot prescribe it.</li>
+      )}
       {forms.map((form) => (
         <li key={form.id} className="wrap-break-word">
-          <p>
-            {form.form_type}, {form.dosage_value} {form.dosage_unit}, pack of{" "}
-            {form.package_quantity}
+          <p className={form.is_active ? undefined : "text-muted"}>
+            {formLabel(form)}
+            {!form.is_active && <span className="font-semibold"> (hidden)</span>}
           </p>
           <p className="text-xs text-muted empty:hidden">
             {form.brands.map(({ trade_name }) => trade_name).join(", ")}
@@ -89,6 +93,9 @@ export function FormList({ forms }: { forms: MedicineForm[] }) {
 function Marks({ medicine }: { medicine: Medicine }) {
   return (
     <div className="flex flex-wrap gap-1.5">
+      {!medicine.is_active && (
+        <Badge color="border-warning/20 bg-warning-soft text-warning">Hidden</Badge>
+      )}
       {medicine.is_antibiotic && (
         <Badge color="border-info/20 bg-info-soft text-info">Antibiotic</Badge>
       )}

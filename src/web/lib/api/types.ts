@@ -144,6 +144,8 @@ export type MedicineForm = {
   dosage_value: number;
   dosage_unit: string;
   package_quantity: number;
+  /** A hidden form is returned only to an administrator who asks for it. */
+  is_active: boolean;
   brands: MedicineBrand[];
 };
 
@@ -156,6 +158,7 @@ export type Medicine = {
   is_prescription_required: boolean;
   is_antibiotic: boolean;
   is_narcotic: boolean;
+  is_active: boolean;
   forms: MedicineForm[];
 };
 
